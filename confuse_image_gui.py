@@ -6,9 +6,11 @@ from __future__ import annotations
 import os
 import re
 import sys
+import io
 import subprocess
 import tempfile
 import threading
+import queue
 import tkinter as tk
 from datetime import datetime
 import json
@@ -93,6 +95,7 @@ from confuse_image import (
     create_gif_from_images,
     create_phantom_image,
     create_prism_tank_image,
+    decode_image_auto,
     create_video_from_images,
     crop_image,
     extract_audio,
@@ -113,10 +116,12 @@ from confuse_image import (
     mute_video,
     process_image,
     estimate_confuse_strength,
+    read_confuse_payload,
     verify_confuse_reversible,
     diagnose_restore,
     process_video_pipeline,
     replace_audio,
+    preview_batch_change_suffix,
     resize_gif,
     resize_image,
     resize_video,
@@ -125,8 +130,11 @@ from confuse_image import (
     rotate_image,
     rotate_video,
     split_nine_grid,
+    split_gif_uniform,
     split_rgb_channels,
+    split_video_uniform,
     stitch_images,
+    tomato_confuse_image,
     trim_gif_duration,
     trim_video,
     video_to_gif,
@@ -134,68 +142,68 @@ from confuse_image import (
 
 # === 视觉系统统一：色彩 / 间距 / 字号 / 圆角 ===
 COLOR_LIGHT = {
-    "primary": "#0F766E",
-    "primary_hover": "#0B5F59",
-    "bg": "#EEF3ED",
+    "primary": "#116A5C",
+    "primary_hover": "#0B5147",
+    "bg": "#F4F1EA",
     "card": "#FFFFFF",
-    "card_alt": "#F6FAF6",
-    "card_highlight": "#E7F0E8",
-    "card_success": "#EAF3DE",
-    "card_danger": "#FCEBEB",
-    "border": "#DCE6DC",
-    "border_light": "#E8EFE8",
-    "border_strong": "#D5E1D6",
-    "sidebar_bg": "#16261F",
-    "sidebar_hover": "#243A30",
-    "sidebar_text": "#A9BBB2",
-    "sidebar_group": "#D4E0DA",
-    "text": "#17211C",
-    "text_muted": "#5B6D64",
-    "text_hint": "#78867E",
-    "text_success": "#27500A",
-    "text_warning": "#854F0B",
-    "text_danger": "#A32D2D",
+    "card_alt": "#F8F6F0",
+    "card_highlight": "#EAF2E7",
+    "card_success": "#E8F3DF",
+    "card_danger": "#FFF0EF",
+    "border": "#E4DED2",
+    "border_light": "#ECE7DD",
+    "border_strong": "#D5CBBE",
+    "sidebar_bg": "#10231E",
+    "sidebar_hover": "#1E3A32",
+    "sidebar_text": "#B9C8BE",
+    "sidebar_group": "#D8E3DB",
+    "text": "#18221D",
+    "text_muted": "#637166",
+    "text_hint": "#899084",
+    "text_success": "#2F5E18",
+    "text_warning": "#8C5C10",
+    "text_danger": "#A64235",
     "text_on_primary": "#FFFFFF",
-    "success_border": "#C0DD97",
-    "danger_border": "#F7C1C1",
-    "info_bg": "#F1F6F1",
-    "card_soft": "#F4F7F4",
-    "btn_secondary": "#EEF3EE",
-    "btn_secondary_hover": "#E3ECE4",
-    "btn_dark_hover": "#1B2822",
+    "success_border": "#BCD99A",
+    "danger_border": "#F2C7C1",
+    "info_bg": "#F6F4EE",
+    "card_soft": "#F2EFE7",
+    "btn_secondary": "#F0EDE5",
+    "btn_secondary_hover": "#E6E0D4",
+    "btn_dark_hover": "#243B33",
     "sidebar_text_active": "#F2F7F4",
-    "sidebar_hover_strong": "#22342C",
-    "sidebar_button_active": "#F3F8F3",
-    "estimate_bg": "#F1F6F1",
-    "text_heading": "#0E1813",
-    "text_subheading": "#223129",
+    "sidebar_hover_strong": "#28473D",
+    "sidebar_button_active": "#F5EFE3",
+    "estimate_bg": "#F6F4EE",
+    "text_heading": "#0F1713",
+    "text_subheading": "#26352E",
 }
 COLOR_DARK = {
     **COLOR_LIGHT,
-    "bg": "#0D1B14",
-    "card": "#16261F",
-    "card_alt": "#13221B",
-    "card_highlight": "#183127",
+    "bg": "#0B1512",
+    "card": "#13211C",
+    "card_alt": "#182A23",
+    "card_highlight": "#1E342B",
     "card_success": "#1D3323",
-    "card_danger": "#3A1F1F",
-    "border": "#294036",
-    "border_light": "#20352B",
-    "border_strong": "#355247",
-    "sidebar_bg": "#09110D",
-    "sidebar_hover": "#1F342B",
-    "sidebar_text": "#8AA397",
-    "sidebar_group": "#A4BBB0",
-    "text": "#E8F1EC",
-    "text_muted": "#B3C4BB",
-    "text_hint": "#8DA096",
-    "text_success": "#B9E48A",
-    "text_warning": "#F1C36A",
-    "text_danger": "#F5A4A4",
-    "info_bg": "#13231C",
-    "card_soft": "#20352B",
-    "btn_secondary": "#21362C",
-    "btn_secondary_hover": "#2B4639",
-    "btn_dark_hover": "#355247",
+    "card_danger": "#3A221F",
+    "border": "#2B4038",
+    "border_light": "#21342C",
+    "border_strong": "#405A4F",
+    "sidebar_bg": "#070F0C",
+    "sidebar_hover": "#1D332C",
+    "sidebar_text": "#91A69A",
+    "sidebar_group": "#B6C8BF",
+    "text": "#EEF4EF",
+    "text_muted": "#B9C8BE",
+    "text_hint": "#8F9D94",
+    "text_success": "#BFEA91",
+    "text_warning": "#F3CA74",
+    "text_danger": "#F1AAA2",
+    "info_bg": "#17261F",
+    "card_soft": "#1D3028",
+    "btn_secondary": "#21352D",
+    "btn_secondary_hover": "#2B463B",
+    "btn_dark_hover": "#3A584D",
     "sidebar_text_active": "#F2F7F4",
     "sidebar_hover_strong": "#2A4137",
     "sidebar_button_active": "#274136",
@@ -204,11 +212,12 @@ COLOR_DARK = {
     "text_subheading": "#C6D4CD",
 }
 COLOR = COLOR_LIGHT.copy()
-SP = {"xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 20, "xxl": 24}
-RADIUS = {"sm": 6, "md": 8, "lg": 12, "xl": 16}
+SP = {"xs": 4, "sm": 8, "md": 12, "lg": 18, "xl": 24, "xxl": 32}
+RADIUS = {"sm": 8, "md": 10, "lg": 14, "xl": 20}
 FONT = ("Microsoft YaHei UI",)
-FONT_SIZES = {"hint": 11, "body": 13, "title": 16, "hero": 24}
+FONT_SIZES = {"hint": 11, "body": 13, "title": 17, "hero": 28}
 FONT_WEIGHTS = {"normal": "normal", "bold": "bold"}
+UI = {"button_sm": 28, "button": 34, "button_lg": 40, "entry": 34, "toolbar": 26, "sidebar": 36}
 
 IMAGE_TYPES = [
     ("Images", "*.png *.bmp *.tif *.tiff *.webp *.jpg *.jpeg *.gif"),
@@ -221,6 +230,9 @@ VIDEO_TYPES = [
     ("Videos", "*.mp4 *.mov *.avi *.mkv *.webm *.m4v"),
     ("All Files", "*.*"),
 ]
+IMAGE_EXTENSIONS = {".png", ".bmp", ".tif", ".tiff", ".webp", ".jpg", ".jpeg", ".gif"}
+GIF_EXTENSIONS = {".gif"}
+VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"}
 BATCH_ACTIONS = {
     "encode": "Batch Encode",
     "resize": "Batch Resize",
@@ -253,6 +265,11 @@ PIPELINE_EXPORTS = {
     "gif": "Export GIF",
     "video": "Export MP4",
 }
+CONFUSE_ACTIONS = ["生成混淆图", "还原混淆图", "番茄混淆", "番茄解混淆"]
+TEXT_STEG_ACTIONS = ["写入隐藏文字", "读取隐藏文字"]
+CHANNEL_ACTIONS = ["拆分 RGB 通道", "合并 RGB 通道"]
+GIF_EDIT_ACTIONS = ["裁剪时长", "均匀切段", "调速", "压缩", "倒放", "提取首帧", "提取指定帧", "改尺寸", "拆帧导出"]
+VIDEO_EDIT_ACTIONS = ["裁剪片段", "均匀切段", "导出 GIF", "视频截图", "视频拆帧", "压缩视频", "视频静音", "视频镜像", "改分辨率", "提取音频", "替换音轨"]
 
 INVALID_FILENAME_CHARS = set('<>:"/\\|?*')
 APP_STATE_PATH = Path(__file__).with_name("影图工厂_state.json")
@@ -306,6 +323,22 @@ MODE_META = {
         "needs_text": False,
         "supports_output": False,
     },
+    "confuse": {
+        "label": "可逆混淆",
+        "title": "可逆混淆工作台",
+        "description": "在同一页生成混淆图或还原本工具生成的混淆图。",
+        "action_text": "开始处理",
+        "scenario": "适合先生成可逆伪装图，再用相同密钥还原；新版 PNG 会自动带出分块和轮数。",
+        "caution": "不能还原任意未知算法/未知密钥的混淆图；只保证本工具同算法、同密钥的可逆结果。",
+        "input_label": "输入图片",
+        "second_label": "",
+        "output_suffix": "_混淆处理",
+        "needs_second": False,
+        "needs_key": True,
+        "needs_params": True,
+        "needs_text": False,
+        "supports_output": True,
+    },
     "encode": {
         "label": "生成混淆图",
         "title": "可逆混淆",
@@ -325,10 +358,10 @@ MODE_META = {
     "decode": {
         "label": "还原原图",
         "title": "还原原图",
-        "description": "使用与生成时一致的密钥、分块和轮数还原。",
+        "description": "优先自动读取混淆图内的参数；旧图再手动填写。",
         "action_text": "还原这张图",
-        "scenario": "适合已经拿到混淆图，并且知道对应参数的场景。",
-        "caution": "密钥、分块数和轮数必须和生成时完全一致。",
+        "scenario": "适合拿到本工具生成的混淆图后直接恢复；新版 PNG 可自动识别参数。",
+        "caution": "密钥仍必须与生成时一致；非本工具图片或旧图可能仍需手填参数。",
         "input_label": "混淆图",
         "second_label": "",
         "output_suffix": "_还原图",
@@ -384,6 +417,22 @@ MODE_META = {
         "needs_key": True,
         "needs_params": False,
         "needs_text": True,
+        "supports_output": True,
+    },
+    "text_steg": {
+        "label": "隐写文字",
+        "title": "隐写文字工作台",
+        "description": "在同一页把文字写入图片，或从藏字图中读取文字。",
+        "action_text": "开始处理",
+        "scenario": "适合彩蛋图、私密信息图和轻量隐写；读取时必须使用写入时的密钥。",
+        "caution": "请尽量使用 PNG，平台压缩会降低读取成功率。",
+        "input_label": "输入图片",
+        "second_label": "",
+        "output_suffix": "_隐写处理",
+        "needs_second": False,
+        "needs_key": True,
+        "needs_params": False,
+        "needs_text": False,
         "supports_output": True,
     },
     "read_text": {
@@ -450,6 +499,22 @@ MODE_META = {
         "needs_text": False,
         "supports_output": True,
     },
+    "channels": {
+        "label": "RGB 通道",
+        "title": "RGB 通道工作台",
+        "description": "在同一页拆分 R/G/B 通道，或把三张通道图重新合并为彩色图。",
+        "action_text": "开始处理",
+        "scenario": "适合图像分析、教学展示、通道实验和通道图还原。",
+        "caution": "合并时 R/G/B 三张图尺寸必须一致。",
+        "input_label": "输入图片 / R 通道图",
+        "second_label": "G 通道图",
+        "output_suffix": "_通道处理",
+        "needs_second": False,
+        "needs_key": False,
+        "needs_params": False,
+        "needs_text": False,
+        "supports_output": True,
+    },
     "images_to_gif": {
         "label": "图片转 GIF",
         "title": "图片转 GIF",
@@ -482,6 +547,22 @@ MODE_META = {
         "needs_text": False,
         "supports_output": True,
     },
+    "gif_edit": {
+        "label": "GIF 编辑",
+        "title": "GIF 编辑工作台",
+        "description": "把单个 GIF 上的裁剪、调速、压缩、倒放、抽帧、改尺寸和拆帧放到同一页处理。",
+        "action_text": "开始处理",
+        "scenario": "适合已经有一张 GIF，需要围绕时间轴和帧做编辑，而不是反复切换多个功能页。",
+        "caution": "多张素材合成请用“图片转 GIF”；多段 GIF 拼接请用“GIF 合并”。",
+        "input_label": "输入 GIF",
+        "second_label": "",
+        "output_suffix": "_GIF编辑",
+        "needs_second": False,
+        "needs_key": False,
+        "needs_params": False,
+        "needs_text": False,
+        "supports_output": True,
+    },
 }
 
 HELP_TEXT = """影图工厂 使用说明（当前版本）
@@ -494,45 +575,37 @@ HELP_TEXT = """影图工厂 使用说明（当前版本）
 
 二、建议的使用顺序
 1. 第一次用：先从 `首页` 的快捷入口进常用功能。
-2. 做图片伪装：优先看 `生成混淆图 / 幻影坦克 / 光棱坦克 / 隐藏文字`。
-3. 做恢复：优先看 `还原原图 / 读取隐藏文字 / 全类型还原`。
-4. 做动图：优先看 `图片转 GIF / GIF 调速 / GIF 裁剪 / GIF 合并 / GIF 转视频`。
-5. 做视频：优先看 `视频转 GIF / 视频截图 / 视频裁剪 / 视频拼接 / 视频改分辨率 / 提取音频`。
+2. 做图片伪装：优先看 `可逆混淆 / 幻影坦克 / 光棱坦克 / 隐写文字`。
+3. 做恢复：优先在同一工作台切到还原/读取方向，或使用 `全类型还原` 自动识别。
+4. 做动图：优先看 `GIF 编辑 / 图片转 GIF / GIF 合并`。
+5. 做视频：优先看 `视频编辑`；多段合并用 `视频拼接`，图片序列成片用 `图片转视频`。
 6. 重复处理一组素材：用 `批量处理`。
 7. 一段视频要拆帧后继续加工：用 `视频流水线`。
 
 三、图片类功能说明
-1. 生成混淆图：把普通图变成可逆混淆图。需要 `密钥 + 分块 + 轮数`，输出 PNG。
-2. 还原原图：把混淆图恢复成原图。参数必须和生成时完全一致。
+1. 可逆混淆：同一页支持生成和还原。自家混淆会写入分块/轮数元数据；还原时优先自动读取，密钥仍必须一致。
+2. 番茄兼容：同一页支持“小番茄/Hilbert 曲线”混淆和解混淆，不需要密钥，可覆盖番茄类无密钥混淆图。
+3. 混淆还原边界：不能还原任意未知算法、未知密钥的混淆图；只保证本工具同算法、同密钥、无损保存的混淆 PNG，以及番茄曲线类混淆可逆。
 3. 幻影坦克：两张图合成一张透明伪装图。现在支持白底/黑底预览、融合强度和背景切换。
 4. 光棱坦克：可见图 + 隐藏图合成 RGB 图，适合滤镜玩法和“红色增强隐藏图”。
-5. 隐藏文字：把一段文字写进图片。当前版本可显示容量估算和扰动预览。
-6. 读取隐藏文字：读取藏在图片里的文本，结果支持直接复制。
-7. 全类型还原：尝试从新版输出图里自动恢复原始素材，适合忘记原功能来源时快速诊断。
-8. 通道拆分 / 合并：可拆 R/G/B 单通道，也可再合并还原。
-9. 图片编辑类：包含裁剪、旋转、镜像、拼图、九宫格、长图拼接、批量重命名、批量改后缀。
+6. 隐写文字：同一页支持写入隐藏文字和读取隐藏文字。写入时显示容量估算和扰动预览，读取结果支持复制。
+7. RGB 通道：同一页支持通道拆分和通道合并还原。
+8. 全类型还原：尝试从新版输出图里自动恢复原始素材，适合忘记原功能来源时快速诊断。
+9. 图片编辑类：保留裁剪、镜像、拼图、长图拼接、批量重命名、批量改后缀；低频的旋转、九宫格切图已从入口移除。
 
 四、GIF 类功能说明
-1. 图片转 GIF：多图按顺序合成动图，适合做演示和序列预览。
-2. GIF 转图片：把 GIF 拆成逐帧 PNG，方便继续做混淆、藏字或拼接。
-3. GIF 调速：当前版本带倍率滑杆、原/新时长对比和循环设置。
-4. GIF 压缩：通过目标宽度和帧间隔压缩体积。
-5. GIF 倒放：按原帧序列反向导出。
-6. GIF 裁剪：支持帧级时间轴、起止区间选择。
-7. 提取首帧 / 指定帧：适合做封面或抽某一帧继续编辑。
-8. GIF 合并：多段 GIF 可预览顺序、上下移调整后再合并。
-9. GIF 改尺寸 / 转视频：可缩放为目标宽度，或转成 MP4 便于发布到平台。
+1. GIF 编辑：单个 GIF 的通用工作台，内含裁剪时长、调速、压缩、倒放、提取首帧、提取指定帧、改尺寸、拆帧导出。
+2. 图片转 GIF：多图按顺序合成动图，适合做演示和序列预览。
+3. GIF 合并：多段 GIF 可预览顺序、上下移调整后再合并。
+4. GIF 转视频：保留在视频/格式转换链路里，用于导出 MP4 便于发布到平台。
 
 五、视频类功能说明
-1. 视频转 GIF：截取一段视频导出动图，支持开始时间、时长、FPS、宽度。
-2. 视频拆帧：按抽帧频率把视频导出为图片序列。
-3. 图片转视频：多图按顺序生成 MP4，当前版本支持“每张停留秒数”。
-4. 视频裁剪：带时间轴和双手柄区间选择。
-5. 视频截图：可在时间轴上标多个截图点，批量导出静态图。
-6. 视频拼接：会探测各段视频信息，并提示是否需要统一重编码。
-7. 视频旋转 / 镜像 / 改分辨率：都有对应的专属面板和常用预设。
-8. 替换音轨 / 视频静音 / 提取音频：适合做纯画面、换 BGM、导出 mp3/wav 等。
-9. 视频压缩：通过宽度、帧率和重编码减小体积。
+1. 视频编辑：单个视频的通用工作台，内含裁剪片段、导出 GIF、视频截图、视频拆帧、压缩视频、视频静音、视频镜像、改分辨率、提取音频、替换音轨。
+2. 视频拼接：多段视频队列合并，会探测各段参数并提示是否需要统一重编码。
+3. 图片转视频：多图按顺序生成 MP4，当前版本支持“每张停留秒数”和队列顺序调整。
+4. GIF 转视频：保留在视频/格式转换链路里，用于导出 MP4 便于发布到平台。
+5. 视频流水线：适合一段视频先拆帧，再逐帧做图片处理，最后回拼 GIF 或 MP4。
+6. 低频的视频旋转已从入口移除；如果确实需要方向修正，优先用镜像/分辨率工作台确认画面后再导出。
 
 六、批量处理与流水线
 1. 批量处理：一次导入多文件，统一做同一种动作。当前版本会逐文件显示成功/失败状态。
@@ -550,6 +623,7 @@ HELP_TEXT = """影图工厂 使用说明（当前版本）
 2. GIF / 视频 / 批量 / 流水线 功能会自动放进对应子目录。
 3. 如果目标文件重名，程序会自动追加编号，避免覆盖旧结果。
 4. 某些目录型输出（如拆帧、批量、全类型还原）会生成同名文件夹。
+5. GIF / 视频 / 多图类功能支持“导入文件夹”，会按文件名排序自动填入单文件或多文件队列。
 
 九、常见问题
 1. 为什么还原失败？
@@ -582,6 +656,22 @@ HELP_TEXT = """影图工厂 使用说明（当前版本）
 
 MODE_META.update(
     {
+        "video_edit": {
+            "label": "视频编辑",
+            "title": "视频编辑工作台",
+            "description": "把单个视频上的裁剪、转 GIF、截图、拆帧、压缩、静音、镜像、改分辨率和音频处理放到同一页。",
+            "action_text": "开始处理",
+            "scenario": "适合围绕同一个视频做时间轴定位、画面导出、尺寸/体积调整和音轨处理。",
+            "caution": "多段视频拼接、多图生成视频、GIF 转 MP4 和视频流水线仍保留独立入口。",
+            "input_label": "输入视频",
+            "second_label": "",
+            "output_suffix": "_视频编辑",
+            "needs_second": False,
+            "needs_key": False,
+            "needs_params": False,
+            "needs_text": False,
+            "supports_output": True,
+        },
         "video_to_gif": {
             "label": "视频转 GIF",
             "title": "视频转 GIF",
@@ -672,6 +762,22 @@ MODE_META.update(
             "input_label": "输入视频",
             "second_label": "",
             "output_suffix": "_视频裁剪",
+            "needs_second": False,
+            "needs_key": False,
+            "needs_params": False,
+            "needs_text": False,
+            "supports_output": True,
+        },
+        "video_uniform_split": {
+            "label": "视频均匀切段",
+            "title": "视频均匀切段",
+            "description": "按总时长把视频平均切成多个 MP4 片段，批量输出到同名文件夹。",
+            "action_text": "均匀切段视频",
+            "scenario": "适合把长视频平均分成若干段，例如 60 分钟切成 20 个 3 分钟片段。",
+            "caution": "输出会重新编码；降低宽度和帧率可以明显减小体积。",
+            "input_label": "输入视频",
+            "second_label": "",
+            "output_suffix": "_视频均匀切段",
             "needs_second": False,
             "needs_key": False,
             "needs_params": False,
@@ -800,6 +906,22 @@ MODE_META.update(
             "input_label": "输入 GIF",
             "second_label": "",
             "output_suffix": "_GIF裁剪",
+            "needs_second": False,
+            "needs_key": False,
+            "needs_params": False,
+            "needs_text": False,
+            "supports_output": True,
+        },
+        "gif_uniform_split": {
+            "label": "GIF 均匀切段",
+            "title": "GIF 均匀切段",
+            "description": "按总时长把 GIF 平均切成多个片段，批量输出到同名文件夹。",
+            "action_text": "均匀切段 GIF",
+            "scenario": "适合把长 GIF 平均拆成若干小段，便于分段预览、上传或继续处理。",
+            "caution": "份数越多，单段越短；切分精度受原 GIF 帧间隔影响。",
+            "input_label": "输入 GIF",
+            "second_label": "",
+            "output_suffix": "_GIF均匀切段",
             "needs_second": False,
             "needs_key": False,
             "needs_params": False,
@@ -1138,6 +1260,11 @@ PARAM_HINTS = {
         "video_fps": "帧率需 >= 1。",
         "video_width": "宽度需 >= 64。",
     },
+    "video_uniform_split": {
+        "video_duration": "这里表示切段份数，必须是 >= 2 的整数。",
+        "video_fps": "导出帧率默认匹配源视频，可适当降低以减小体积。",
+        "video_width": "导出宽度默认匹配源视频；常用 640/854/1280。",
+    },
     "gif_speed": {
         "gif_duration": "新的帧间隔需 >= 20 ms。",
         "gif_loop": "循环次数 0 表示无限循环。",
@@ -1167,6 +1294,10 @@ PARAM_HINTS = {
     "gif_trim": {
         "video_start": "开始时间需 >= 0 秒。",
         "video_duration": "时长需 > 0 秒。",
+    },
+    "gif_uniform_split": {
+        "gif_duration": "这里表示切段份数，必须是 >= 2 的整数。",
+        "gif_loop": "循环次数 0 表示无限循环。",
     },
     "gif_merge": {
         "gif_duration": "填 0 保持原始帧间隔，其他值需 >= 20 ms。",
@@ -1270,8 +1401,10 @@ for _mode_key, _hints in PARAM_HINTS.items():
 
 GIF_WORKBENCH_MODES = {
     "images_to_gif",
+    "gif_edit",
     "gif_reverse",
     "gif_trim",
+    "gif_uniform_split",
     "gif_first_frame",
     "gif_extract_frame",
     "gif_merge",
@@ -1282,13 +1415,14 @@ GIF_WORKBENCH_MODES = {
 }
 
 VIDEO_WORKBENCH_MODES = {
+    "video_edit",
     "video_thumbnail",
     "video_concat",
-    "video_rotate",
     "video_mirror",
     "video_resize",
     "video_replace_audio",
     "trim_video",
+    "video_uniform_split",
     "video_compress",
     "video_mute",
     "extract_audio",
@@ -1302,7 +1436,7 @@ VIDEO_WORKBENCH_MODES = {
 class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk, TkinterDnD.DnDWrapper), {})):
     def __init__(self) -> None:
         super().__init__()
-        ctk.set_appearance_mode("light")
+        ctk.set_appearance_mode("dark")
         if DND_READY:
             try:
                 self.TkdndVersion = TkinterDnD._require(self)
@@ -1310,8 +1444,8 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 pass
 
         self.title("影图工厂")
-        self.geometry("1020x760")
-        self.minsize(860, 680)
+        self.geometry("1360x820")
+        self.minsize(1100, 720)
         self.configure(fg_color=COLOR["bg"])
 
         self.mode_var = ctk.StringVar(value="home")
@@ -1358,6 +1492,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.image_quality_var = ctk.StringVar(value="82")
         self.image_format_var = ctk.StringVar(value="jpg")
         self.batch_action_var = ctk.StringVar(value="encode")
+        self.video_edit_action_var = ctk.StringVar(value=VIDEO_EDIT_ACTIONS[0])
         self.pipeline_action_var = ctk.StringVar(value="encode")
         self.pipeline_export_var = ctk.StringVar(value="none")
         self.hidden_text_var = ctk.StringVar()
@@ -1371,13 +1506,16 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.default_output_dir_var = ctk.StringVar()
         self.auto_open_var = tk.BooleanVar(value=True)
         self.remember_history_var = tk.BooleanVar(value=True)
-        self.dark_mode_var = tk.BooleanVar(value=False)
+        self.dark_mode_var = tk.BooleanVar(value=True)
         self.output_estimate_var = ctk.StringVar(value="预估输出：等待输入")
         self.video_playhead_var = ctk.StringVar(value="00:00 / 00:00")
         self.video_range_var = ctk.StringVar(value="截取区间：尚未选择视频")
         self.video_summary_var = ctk.StringVar(value="导入视频后，这里会显示时长、尺寸、音轨和导出摘要。")
         self.video_exact_time_var = ctk.StringVar(value="当前定位：0.00s")
         self.video_timeline_scale_var = ctk.StringVar(value="0.00s / 0.00s")
+        self.video_strip_interval_var = ctk.StringVar(value="0")
+        self.video_strip_max_var = ctk.StringVar(value="18")
+        self.video_strip_status_var = ctk.StringVar(value="虚拟时间轴：展开后立即显示帧格，点击帧格再渲染预览")
         self.video_mode_hint_var = ctk.StringVar(value="按时间轴选画面后，再决定是导出 GIF、截图还是裁剪片段。")
         self.video_output_plan_var = ctk.StringVar(value="输出计划：导入视频并设置参数后显示。")
         self.video_points_var = ctk.StringVar(value="截图点位：暂无")
@@ -1403,36 +1541,34 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self._video_workbench_preview_image: ctk.CTkImage | None = None
         self._gif_workbench_preview_image: ctk.CTkImage | None = None
         self._mode_buttons: dict[str, ctk.CTkButton] = {}
+        self._mode_button_grid: dict[str, dict] = {}
         self._mode_groups: dict[str, list[str]] = {
             "首页": ["home"],
             "图片类": [
-                "encode", "decode", "phantom", "prism", "hide_text", "read_text", "restore_bundle",
-                "split_channels", "merge_channels", "image_crop", "image_rotate", "image_mirror",
-                "image_collage", "image_nine_grid", "image_stitch", "image_batch_rename", "image_batch_suffix",
+                "confuse", "phantom", "prism", "text_steg", "restore_bundle",
+                "channels", "image_crop", "image_mirror",
+                "image_collage", "image_stitch", "image_batch_rename", "image_batch_suffix",
             ],
             "GIF 类": [
-                "images_to_gif", "gif_to_images", "gif_speed", "gif_compress", "gif_reverse",
-                "gif_trim", "gif_first_frame", "gif_extract_frame", "gif_merge", "gif_resize",
+                "gif_edit", "images_to_gif", "gif_merge",
             ],
             "视频类": [
-                "video_to_gif", "video_to_images", "images_to_video", "gif_to_video", "trim_video",
-                "video_thumbnail", "video_concat", "video_rotate", "video_mirror", "video_resize",
-                "video_replace_audio", "video_compress", "video_mute", "extract_audio",
+                "video_edit", "video_concat", "images_to_video", "gif_to_video",
             ],
             "批量与流水线": ["batch_process", "video_pipeline"],
             "管理": ["settings"],
         }
         self._expanded_groups: set[str] = set()
         self._quick_actions = [
-            ("生成混淆图", "把普通图处理成可逆伪装图", "encode"),
-            ("隐藏文字", "把一句话写进图片里", "hide_text"),
+            ("可逆混淆", "生成或还原本工具混淆图", "confuse"),
+            ("隐写文字", "写入或读取藏在图里的文字", "text_steg"),
             ("自动还原", "自动尝试多种恢复方式", "restore_bundle"),
         ]
         self._templates = [
-            {"title": "藏一句话到图片", "desc": "快速把一句短文本写进图片里，适合彩蛋图和私密分享。", "mode": "hide_text", "input": "1 张图片 + 文本 + 密钥", "output": "藏字 PNG"},
+            {"title": "藏一句话到图片", "desc": "快速把一句短文本写进图片里，适合彩蛋图和私密分享。", "mode": "text_steg", "input": "1 张图片 + 文本 + 密钥", "output": "藏字 PNG"},
             {"title": "双图伪装玩法", "desc": "把白底图和黑底图组合成一张幻影坦克图。", "mode": "phantom", "input": "明图 + 暗图", "output": "透明伪装 PNG"},
-            {"title": "RGB 通道拆分", "desc": "直接把图片拆成三个通道，适合观察和教学。", "mode": "split_channels", "input": "1 张图片", "output": "R/G/B 三张 PNG"},
-            {"title": "可逆混淆图", "desc": "从一张普通图片开始，生成可恢复的伪装图。", "mode": "encode", "input": "1 张图片 + 密钥", "output": "可还原 PNG"},
+            {"title": "RGB 通道拆分", "desc": "直接把图片拆成三个通道，适合观察和教学。", "mode": "channels", "input": "1 张图片", "output": "R/G/B 三张 PNG"},
+            {"title": "可逆混淆图", "desc": "从一张普通图片开始，生成可恢复的伪装图。", "mode": "confuse", "input": "1 张图片 + 密钥", "output": "可还原 PNG"},
         ]
         self._history_entries: list[dict[str, str]] = []
         self._multi_input_paths: list[str] = []
@@ -1453,6 +1589,16 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self._advanced_sections_state: dict[str, bool] = {"gif": False, "video": False, "image": False, "text": False}
         self._video_duration_seconds = 0.0
         self._video_current_seconds = 0.0
+        self._video_source_fps = 25.0
+        self._video_seek_after_id = None
+        self._video_load_job_id = 0
+        self._video_frame_job_id = 0
+        self._video_strip_job_id = 0
+        self._video_strip_zoom_index = 1
+        self._video_strip_zoom_after_id = None
+        self._video_strip_buttons: dict[int, ctk.CTkButton] = {}
+        self._video_strip_loaded_count = 0
+        self._video_ui_queue: queue.Queue[tuple] = queue.Queue()
         self._gif_total_frames = 0
         self._gif_total_duration_seconds = 0.0
         self._gif_current_frame_index = 0
@@ -1468,6 +1614,10 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self._video_source_width = 0
         self._video_source_height = 0
         self._compact_view = False
+        self._sidebar_collapsed = False
+        self._video_timeline_expanded = False
+        self._gif_timeline_expanded = False
+        self._mode_fit_collapsed = False
         self._video_workbench_ready = False
         self._gif_workbench_ready = False
 
@@ -1490,6 +1640,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self._setup_drag_and_drop()
         self._apply_theme(initial=True)
         self.after(80, self._present_window)
+        self.after(100, self._poll_video_ui_queue)
 
     def _build_ui(self) -> None:
         self.grid_columnconfigure(0, weight=0)
@@ -1516,31 +1667,45 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         ctk.set_appearance_mode("dark" if self.dark_mode_var.get() else "light")
 
     def _build_sidebar(self) -> None:
-        sidebar = ctk.CTkFrame(self, width=190, corner_radius=0, fg_color=COLOR["sidebar_bg"])
+        sidebar = ctk.CTkFrame(self, width=216, corner_radius=0, fg_color=COLOR["sidebar_bg"])
+        self.sidebar_frame = sidebar
         sidebar.grid(row=0, column=0, sticky="nsew")
+        sidebar.grid_columnconfigure(0, weight=1)
         sidebar.grid_rowconfigure(3, weight=1)
 
-        ctk.CTkLabel(sidebar, text="影图", text_color=COLOR["text_on_primary"], font=(*FONT, 28, "bold")).grid(
-            row=0, column=0, sticky="w", padx=SP["lg"], pady=(SP["lg"], 0)
+        ctk.CTkLabel(sidebar, text="影图工厂", text_color=COLOR["text_on_primary"], font=(*FONT, 25, "bold")).grid(
+            row=0, column=0, sticky="w", padx=SP["xl"], pady=(SP["xl"], 0)
         )
+        ctk.CTkButton(
+            sidebar,
+            text="‹",
+            width=28,
+            height=28,
+            corner_radius=RADIUS["sm"],
+            fg_color=COLOR["sidebar_hover"],
+            hover_color=COLOR["sidebar_hover_strong"],
+            text_color=COLOR["sidebar_text_active"],
+            font=(*FONT, 18, "bold"),
+            command=self._collapse_sidebar,
+        ).grid(row=0, column=0, sticky="ne", padx=SP["sm"], pady=(SP["lg"], 0))
         ctk.CTkLabel(
             sidebar,
-            text="影图处理工厂",
+            text="图片 · GIF · 视频工具箱",
             text_color=COLOR["sidebar_text"],
             font=(*FONT, FONT_SIZES["hint"]),
-        ).grid(row=1, column=0, sticky="w", padx=SP["lg"], pady=(2, SP["md"]))
+        ).grid(row=1, column=0, sticky="w", padx=SP["xl"], pady=(2, SP["lg"]))
 
         self._toolbar_drawer_hide_button: ctk.CTkButton | None = None
 
         # 搜索框
         search_row = ctk.CTkFrame(sidebar, fg_color="transparent")
-        search_row.grid(row=2, column=0, sticky="ew", padx=SP["sm"], pady=(0, SP["sm"]))
+        search_row.grid(row=2, column=0, sticky="ew", padx=SP["md"], pady=(0, SP["md"]))
         search_row.grid_columnconfigure(0, weight=1)
         self.sidebar_search_var = ctk.StringVar()
         self.sidebar_search_var.trace_add("write", lambda *_: self._filter_sidebar())
         self.sidebar_search_entry = ctk.CTkEntry(
             search_row, textvariable=self.sidebar_search_var,
-            height=32, placeholder_text="搜索功能...",
+            height=UI["entry"], placeholder_text="搜索功能...",
             border_color=COLOR["sidebar_hover"], fg_color=COLOR["sidebar_hover"],
             text_color=COLOR["sidebar_text_active"], corner_radius=RADIUS["sm"],
             font=(*FONT, FONT_SIZES["hint"]),
@@ -1548,7 +1713,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.sidebar_search_entry.grid(row=0, column=0, sticky="ew")
 
         mode_list = ctk.CTkScrollableFrame(sidebar, fg_color="transparent")
-        mode_list.grid(row=3, column=0, sticky="nsew", padx=SP["sm"])
+        mode_list.grid(row=3, column=0, sticky="nsew", padx=SP["md"])
         mode_list.grid_columnconfigure(0, weight=1)
 
         row = 0
@@ -1563,7 +1728,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 font=(*FONT, FONT_SIZES["hint"], "bold"),
                 cursor="hand2",
             )
-            group_label.grid(row=row, column=0, sticky="w", padx=10, pady=(SP["sm"] if row else 0, SP["xs"]))
+            group_label.grid(row=row, column=0, sticky="w", padx=12, pady=(SP["md"] if row else 0, SP["xs"]))
             group_label.bind("<Button-1>", lambda e, g=group_name: self._toggle_group(g))
             self._group_labels[group_name] = group_label
             row += 1
@@ -1572,8 +1737,8 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 button = ctk.CTkButton(
                     mode_list,
                     text=MODE_META[mode]["label"],
-                    height=36,
-                    corner_radius=RADIUS["md"],
+                    height=UI["sidebar"],
+                    corner_radius=RADIUS["lg"],
                     anchor="w",
                     fg_color="transparent",
                     hover_color=COLOR["sidebar_hover"],
@@ -1581,46 +1746,52 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                     font=(*FONT, FONT_SIZES["body"], "bold"),
                     command=lambda m=mode: self._set_mode(m),
                 )
-                button.grid(row=row, column=0, sticky="ew", padx=8, pady=2)
+                button.grid(row=row, column=0, sticky="ew", padx=6, pady=3)
                 self._mode_buttons[mode] = button
+                self._mode_button_grid[mode] = {"row": row, "column": 0, "sticky": "ew", "padx": 6, "pady": 3}
                 self._group_buttons[group_name].append(button)
                 row += 1
 
     def _build_workspace(self) -> None:
         workspace = ctk.CTkFrame(self, fg_color="transparent")
         self.workspace_frame = workspace
-        workspace.grid(row=0, column=1, sticky="nsew", padx=(SP["lg"], SP["sm"]), pady=SP["lg"])
+        workspace.grid(row=0, column=1, sticky="nsew", padx=(SP["md"], SP["sm"]), pady=(SP["xs"], SP["sm"]))
         workspace.grid_columnconfigure(0, weight=1)
         workspace.grid_rowconfigure(2, weight=1)
         workspace.grid_rowconfigure(3, weight=0)
+        workspace.grid_rowconfigure(4, weight=0)
 
-        toolbar = ctk.CTkFrame(workspace, fg_color=COLOR["card"], corner_radius=RADIUS["xl"], border_width=1, border_color=COLOR["border"])
+        toolbar = ctk.CTkFrame(workspace, fg_color=COLOR["card"], corner_radius=RADIUS["md"], border_width=1, border_color=COLOR["border"])
         self.top_toolbar = toolbar
-        toolbar.grid(row=0, column=0, sticky="ew", pady=(0, SP["md"]))
+        toolbar.grid(row=0, column=0, sticky="ew", pady=(0, SP["xs"]))
         toolbar.grid_columnconfigure(0, weight=1)
 
         top_row = ctk.CTkFrame(toolbar, fg_color="transparent")
-        top_row.grid(row=0, column=0, sticky="ew", padx=SP["lg"], pady=(SP["xs"], SP["xs"]))
+        top_row.grid(row=0, column=0, sticky="ew", padx=SP["sm"], pady=(SP["xs"], SP["xs"]))
         top_row.grid_columnconfigure(1, weight=1)
+        top_row.grid_columnconfigure(2, weight=0)
 
         left_actions = ctk.CTkFrame(top_row, fg_color="transparent")
         left_actions.grid(row=0, column=0, sticky="w")
-        self.toolbar_home_button = ctk.CTkButton(left_actions, text="首页", width=64, height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=lambda: self._set_mode("home"))
-        self.toolbar_home_button.grid(row=0, column=0, padx=(0, SP["xs"]))
-        self.toolbar_settings_button = ctk.CTkButton(left_actions, text="设置", width=64, height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=lambda: self._set_mode("settings"))
-        self.toolbar_settings_button.grid(row=0, column=1, padx=(0, SP["xs"]))
-        self.toolbar_help_button = ctk.CTkButton(left_actions, text="帮助", width=64, height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._show_help)
-        self.toolbar_help_button.grid(row=0, column=2)
+        self.sidebar_restore_button = ctk.CTkButton(left_actions, text="☰", width=30, height=UI["toolbar"], corner_radius=RADIUS["sm"], fg_color=COLOR["primary"], hover_color=COLOR["primary_hover"], font=(*FONT, 12, "bold"), command=self._expand_sidebar)
+        self.sidebar_restore_button.grid(row=0, column=0, padx=(0, SP["xs"]))
+        self.sidebar_restore_button.grid_remove()
+        self.toolbar_home_button = ctk.CTkButton(left_actions, text="首页", width=48, height=UI["toolbar"], corner_radius=RADIUS["sm"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, 11, "bold"), command=lambda: self._set_mode("home"))
+        self.toolbar_home_button.grid(row=0, column=1, padx=(0, SP["xs"]))
+        self.toolbar_settings_button = ctk.CTkButton(left_actions, text="设置", width=48, height=UI["toolbar"], corner_radius=RADIUS["sm"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, 11, "bold"), command=lambda: self._set_mode("settings"))
+        self.toolbar_settings_button.grid(row=0, column=2, padx=(0, SP["xs"]))
+        self.toolbar_help_button = ctk.CTkButton(left_actions, text="帮助", width=48, height=UI["toolbar"], corner_radius=RADIUS["sm"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, 11, "bold"), command=self._show_help)
+        self.toolbar_help_button.grid(row=0, column=3)
 
         right_actions = ctk.CTkFrame(top_row, fg_color="transparent")
-        right_actions.grid(row=0, column=1, sticky="e")
-        self.toolbar_compact_button = ctk.CTkButton(right_actions, text="紧凑", width=64, height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._toggle_compact_view)
+        right_actions.grid(row=0, column=2, sticky="e")
+        self.toolbar_compact_button = ctk.CTkButton(right_actions, text="紧凑", width=48, height=UI["toolbar"], corner_radius=RADIUS["sm"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, 11, "bold"), command=self._toggle_compact_view)
         self.toolbar_compact_button.grid(row=0, column=0, padx=(0, SP["xs"]))
-        self.toolbar_theme_button = ctk.CTkButton(right_actions, text="暗色", width=64, height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._toggle_theme_from_toolbar)
+        self.toolbar_theme_button = ctk.CTkButton(right_actions, text="暗色", width=48, height=UI["toolbar"], corner_radius=RADIUS["sm"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, 11, "bold"), command=self._toggle_theme_from_toolbar)
         self.toolbar_theme_button.grid(row=0, column=1)
 
-        drawer_row = ctk.CTkFrame(toolbar, fg_color="transparent")
-        drawer_row.grid(row=1, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
+        drawer_row = ctk.CTkFrame(top_row, fg_color="transparent")
+        drawer_row.grid(row=0, column=1, sticky="w", padx=SP["sm"])
         self.drawer_button_row = drawer_row
         drawer_row.grid_columnconfigure(0, weight=1)
         drawer_actions = ctk.CTkFrame(drawer_row, fg_color="transparent")
@@ -1629,49 +1800,54 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             button = ctk.CTkButton(
                 drawer_actions,
                 text=label,
-                width=74,
-                height=28,
+                width=54,
+                height=UI["toolbar"],
+                corner_radius=RADIUS["sm"],
                 fg_color=COLOR["btn_secondary"],
                 text_color=COLOR["text_heading"],
                 hover_color=COLOR["btn_secondary_hover"],
+                font=(*FONT, 11, "bold"),
                 command=lambda s=section: self._toggle_info_section(s),
             )
             button.grid(row=0, column=index, padx=(0, SP["xs"]))
             self._info_toolbar_buttons[section] = button
-        self._toolbar_drawer_hide_button = ctk.CTkButton(drawer_row, text="收起", width=60, height=28, fg_color=COLOR["card_alt"], text_color=COLOR["text_muted"], hover_color=COLOR["btn_secondary_hover"], command=self._hide_info_drawer)
+        self._toolbar_drawer_hide_button = ctk.CTkButton(drawer_row, text="收起", width=44, height=UI["toolbar"], corner_radius=RADIUS["sm"], fg_color=COLOR["card_alt"], text_color=COLOR["text_muted"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, 11, "bold"), command=self._hide_info_drawer)
         self._toolbar_drawer_hide_button.grid(row=0, column=1, sticky="e")
 
         hero = ctk.CTkFrame(workspace, fg_color=COLOR["card_highlight"], corner_radius=RADIUS["xl"], border_width=1, border_color=COLOR["border_strong"])
         self.hero_frame = hero
-        hero.grid(row=1, column=0, sticky="ew", pady=(0, SP["md"]))
-        hero.grid_columnconfigure(0, weight=1)
+        hero.grid(row=1, column=0, sticky="ew", pady=(0, SP["xs"]))
+        hero.grid_columnconfigure(1, weight=1)
 
-        self.hero_title_label = ctk.CTkLabel(hero, textvariable=self.mode_title_var, text_color=COLOR["text_heading"], font=(*FONT, 30, "bold"))
+        self.hero_title_label = ctk.CTkLabel(hero, textvariable=self.mode_title_var, text_color=COLOR["text_heading"], font=(*FONT, 17, "bold"))
         self.hero_title_label.grid(
-            row=0, column=0, sticky="w", padx=SP["xl"], pady=(SP["sm"], 2)
+            row=0, column=0, sticky="w", padx=(SP["lg"], SP["sm"]), pady=(SP["xs"], SP["xs"])
         )
-        self.hero_desc_label = ctk.CTkLabel(hero, textvariable=self.mode_desc_var, text_color=COLOR["text_subheading"], font=(*FONT, 13, "bold"))
+        self.hero_desc_label = ctk.CTkLabel(hero, textvariable=self.mode_desc_var, text_color=COLOR["text_subheading"], font=(*FONT, 11))
         self.hero_desc_label.grid(
-            row=1, column=0, sticky="w", padx=SP["xl"], pady=(0, 2)
+            row=0, column=1, sticky="ew", padx=(0, SP["sm"]), pady=(SP["xs"], SP["xs"])
         )
-        self.hero_scenario_label = ctk.CTkLabel(hero, textvariable=self.mode_scenario_var, text_color=COLOR["primary"], font=(*FONT, 10, "bold"))
+        self.hero_scenario_label = ctk.CTkLabel(hero, textvariable=self.mode_scenario_var, text_color=COLOR["primary"], font=(*FONT, 9))
         self.hero_scenario_label.grid(
-            row=2, column=0, sticky="w", padx=SP["xl"], pady=(0, SP["xs"])
+            row=0, column=2, sticky="e", padx=(0, SP["lg"]), pady=(SP["xs"], SP["xs"])
         )
 
-        ctk.CTkButton(
+        self.hero_help_button = ctk.CTkButton(
             hero,
             text="帮助 F1",
             command=self._show_help,
-            width=82,
-            height=30,
+            width=64,
+            height=UI["toolbar"],
+            corner_radius=RADIUS["sm"],
             fg_color=COLOR["card"],
             hover_color=COLOR["card_soft"],
             text_color=COLOR["text"],
             border_width=1,
             border_color=COLOR["border_strong"],
-            font=(*FONT, FONT_SIZES["body"], "bold"),
-        ).grid(row=0, column=1, rowspan=4, sticky="e", padx=(SP["sm"], SP["xl"]))
+            font=(*FONT, 10, "bold"),
+        )
+        self.hero_help_button.grid(row=0, column=3, sticky="e", padx=(0, SP["lg"]))
+        self.hero_help_button.grid_remove()
 
         self.home_frame = ctk.CTkScrollableFrame(workspace, fg_color="transparent")
         self.home_frame.grid(row=2, column=0, sticky="nsew")
@@ -1699,17 +1875,20 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         body = ctk.CTkScrollableFrame(workspace, fg_color="transparent")
         self.body = body
         body.grid(row=2, column=0, sticky="nsew")
-        body.grid_columnconfigure(0, weight=1)
+        body.grid_columnconfigure(0, weight=5)
+        body.grid_columnconfigure(1, weight=3)
+        body.grid_rowconfigure(0, weight=1)
 
-        self.asset_card = self._make_card(body, "素材与结果", 0)
-        self.settings_card = self._make_card(body, "参数与操作", 1)
+        self.asset_card = self._make_card(body, "媒体台", 0)
+        self.settings_card = self._make_card(body, "属性面板", 1)
         self.asset_card.grid_configure(column=0, columnspan=1, padx=6, pady=(4, 6))
         self.settings_card.grid_configure(column=0, columnspan=1, padx=6, pady=(0, 6))
 
         self._build_asset_card(self.asset_card)
         self._build_settings_card(self.settings_card)
+        self._build_status_rail(workspace)
         self.bottom_panel = ctk.CTkFrame(workspace, fg_color="transparent")
-        self.bottom_panel.grid(row=3, column=0, sticky="ew", pady=(SP["sm"], 0))
+        self.bottom_panel.grid(row=4, column=0, sticky="ew", pady=(SP["sm"], 0))
         self.bottom_panel.grid_columnconfigure(0, weight=1)
 
         self.preview_panel = self._make_bottom_card(self.bottom_panel, "预览", 0)
@@ -1906,9 +2085,9 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             row=0, column=0, columnspan=5, sticky="w", padx=SP["lg"], pady=(SP["md"], SP["sm"])
         )
         categories = [
-            ("图片工具", "裁剪/旋转/镜像/拼图/九宫格/水印", "image_crop"),
-            ("GIF 工具", "调速/压缩/倒放/裁剪/合并/改尺寸", "gif_reverse"),
-            ("视频工具", "截图/拼接/旋转/镜像/静音/改分辨率", "video_thumbnail"),
+            ("图片工具", "裁剪/镜像/拼图/长图/批量整理", "image_crop"),
+            ("GIF 工具", "编辑/合成/合并", "gif_edit"),
+            ("视频工具", "编辑/拼接/转格式", "video_edit"),
             ("批量处理", "批量压缩/转换/静音/GIF调速/提取音频", "batch_process"),
             ("高级流水线", "视频拆帧→批量处理→回拼GIF/MP4", "video_pipeline"),
         ]
@@ -1932,7 +2111,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             text_color=COLOR["text_hint"],
             fg_color=COLOR["info_bg"],
             corner_radius=RADIUS["lg"],
-            height=220,
+            height=320,
             justify="center",
             font=(*FONT, 16, "bold"),
         )
@@ -1941,11 +2120,11 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         video_summary_card = ctk.CTkFrame(player_card, fg_color=COLOR["card_alt"], corner_radius=RADIUS["lg"], border_width=1, border_color=COLOR["border"])
         video_summary_card.grid(row=1, column=1, sticky="nsew", padx=(SP["sm"], SP["lg"]), pady=(0, SP["sm"]))
         video_summary_card.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(video_summary_card, text="任务摘要", text_color=COLOR["text_heading"], font=(*FONT, 14, "bold")).grid(
-            row=0, column=0, sticky="w", padx=SP["md"], pady=(SP["sm"], SP["xs"])
+        ctk.CTkLabel(video_summary_card, text="任务摘要", text_color=COLOR["text_heading"], font=(*FONT, 12, "bold")).grid(
+            row=0, column=0, sticky="w", padx=SP["md"], pady=(SP["xs"], 0)
         )
-        ctk.CTkLabel(video_summary_card, textvariable=self.video_summary_var, text_color=COLOR["text"], font=(*FONT, 11), wraplength=280, justify="left").grid(
-            row=1, column=0, sticky="ew", padx=SP["md"], pady=(0, SP["xs"])
+        ctk.CTkLabel(video_summary_card, textvariable=self.video_summary_var, text_color=COLOR["text"], font=(*FONT, 10), wraplength=280, justify="left").grid(
+            row=1, column=0, sticky="ew", padx=SP["md"], pady=(0, 0)
         )
         ctk.CTkLabel(video_summary_card, textvariable=self.video_playhead_var, text_color=COLOR["primary"], font=(*FONT, 12, "bold")).grid(
             row=2, column=0, sticky="w", padx=SP["md"], pady=(0, SP["xs"])
@@ -2050,17 +2229,20 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
         self.audio_inspector_card.grid_remove()
 
-        timeline_card = self._make_card(parent, "时间轴与截取", 1)
+        timeline_card = self._make_card(parent, "时间轴与截取", 2)
+        self.video_timeline_card = timeline_card
         timeline_card.grid_configure(padx=6, pady=(0, 6))
         timeline_card.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(
+        self.video_timeline_hint_label = ctk.CTkLabel(
             timeline_card,
             text="直接在这里定位画面、设定起止区间，再决定导出 GIF、截图还是裁剪片段。",
             text_color=COLOR["text_muted"],
             font=(*FONT, 10),
             justify="left",
-        ).grid(row=1, column=0, sticky="w", padx=SP["lg"], pady=(0, SP["xs"]))
-        self.video_seek_slider = ctk.CTkSlider(timeline_card, from_=0, to=100, number_of_steps=100, command=self._on_video_seek_slider)
+        )
+        self.video_timeline_hint_label.grid(row=1, column=0, sticky="w", padx=SP["lg"], pady=(0, SP["xs"]))
+        self.video_timeline_hint_label.grid_remove()
+        self.video_seek_slider = ctk.CTkSlider(timeline_card, from_=0, to=100, number_of_steps=10000, command=self._on_video_seek_slider)
         self.video_seek_slider.grid(row=2, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
         self.video_seek_slider.set(0)
 
@@ -2071,21 +2253,41 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         ctk.CTkLabel(video_tick_row, textvariable=self.video_exact_time_var, text_color=COLOR["primary"], font=(*FONT, 10, "bold")).grid(row=0, column=1, sticky="ew")
         ctk.CTkLabel(video_tick_row, textvariable=self.video_timeline_scale_var, text_color=COLOR["text_hint"], font=(*FONT, 10)).grid(row=0, column=2, sticky="e")
 
-        self.video_strip_frame = ctk.CTkFrame(timeline_card, fg_color="transparent")
-        self.video_strip_frame.grid(row=4, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
-        self.video_strip_frame.grid_columnconfigure((0, 1, 2, 3, 4), weight=1)
+        video_strip_control = ctk.CTkFrame(timeline_card, fg_color=COLOR["card_alt"], corner_radius=RADIUS["md"], border_width=1, border_color=COLOR["border"])
+        video_strip_control.grid(row=4, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
+        video_strip_control.grid_columnconfigure(5, weight=1)
+        ctk.CTkLabel(video_strip_control, text="胶片条", text_color=COLOR["text_subheading"], font=(*FONT, 11, "bold")).grid(row=0, column=0, sticky="w", padx=(SP["sm"], SP["xs"]), pady=SP["xs"])
+        ctk.CTkLabel(video_strip_control, text="间隔秒/0均匀", text_color=COLOR["text_hint"], font=(*FONT, 10)).grid(row=0, column=1, sticky="e", padx=(SP["xs"], 3), pady=SP["xs"])
+        self.video_strip_interval_entry = ctk.CTkEntry(video_strip_control, textvariable=self.video_strip_interval_var, width=52, height=26, border_color=COLOR["border"])
+        self.video_strip_interval_entry.grid(row=0, column=2, sticky="w", padx=(0, SP["xs"]), pady=SP["xs"])
+        ctk.CTkLabel(video_strip_control, text="最多张", text_color=COLOR["text_hint"], font=(*FONT, 10)).grid(row=0, column=3, sticky="e", padx=(SP["xs"], 3), pady=SP["xs"])
+        self.video_strip_max_entry = ctk.CTkEntry(video_strip_control, textvariable=self.video_strip_max_var, width=52, height=26, border_color=COLOR["border"])
+        self.video_strip_max_entry.grid(row=0, column=4, sticky="w", padx=(0, SP["xs"]), pady=SP["xs"])
+        ctk.CTkLabel(video_strip_control, textvariable=self.video_strip_status_var, text_color=COLOR["text_muted"], font=(*FONT, 10), anchor="w").grid(row=0, column=5, sticky="ew", padx=SP["xs"], pady=SP["xs"])
+        ctk.CTkButton(video_strip_control, text="重排时间轴", width=86, height=26, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._rebuild_video_strip).grid(row=0, column=6, sticky="e", padx=(SP["xs"], SP["sm"]), pady=SP["xs"])
+        self.video_strip_interval_entry.bind("<Return>", lambda _e: self._rebuild_video_strip())
+        self.video_strip_max_entry.bind("<Return>", lambda _e: self._rebuild_video_strip())
+
+        self.video_strip_frame = ctk.CTkScrollableFrame(timeline_card, fg_color="transparent", orientation="horizontal", height=126)
+        self.video_strip_frame.grid(row=5, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
+        self.video_strip_frame.grid_columnconfigure(tuple(range(6)), weight=1)
+        self.video_strip_frame.bind("<MouseWheel>", self._on_video_strip_mousewheel)
+        timeline_card.bind("<MouseWheel>", self._on_video_strip_mousewheel)
 
         video_jump_row = ctk.CTkFrame(timeline_card, fg_color="transparent")
-        video_jump_row.grid(row=5, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
-        video_jump_row.grid_columnconfigure((0, 1, 2, 3, 4), weight=1)
-        ctk.CTkButton(video_jump_row, text="-1s", height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=lambda: self._nudge_video_time(-1.0)).grid(row=0, column=0, sticky="ew", padx=(0, SP["xs"]))
-        ctk.CTkButton(video_jump_row, text="+1s", height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=lambda: self._nudge_video_time(1.0)).grid(row=0, column=1, sticky="ew", padx=SP["xs"])
-        ctk.CTkButton(video_jump_row, text="设为起点", height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._apply_video_current_as_start).grid(row=0, column=2, sticky="ew", padx=SP["xs"])
-        ctk.CTkButton(video_jump_row, text="设为终点", height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._apply_video_current_as_end).grid(row=0, column=3, sticky="ew", padx=SP["xs"])
-        ctk.CTkButton(video_jump_row, text="使用全段", height=30, fg_color=COLOR["sidebar_hover"], hover_color=COLOR["btn_dark_hover"], command=self._apply_video_full_range).grid(row=0, column=4, sticky="ew", padx=(SP["xs"], 0))
+        video_jump_row.grid(row=6, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
+        video_jump_row.grid_columnconfigure(tuple(range(8)), weight=1)
+        ctk.CTkButton(video_jump_row, text="-10s", height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=lambda: self._nudge_video_time(-10.0)).grid(row=0, column=0, sticky="ew", padx=(0, SP["xs"]))
+        ctk.CTkButton(video_jump_row, text="-1帧", height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=lambda: self._nudge_video_frame(-1)).grid(row=0, column=1, sticky="ew", padx=SP["xs"])
+        ctk.CTkButton(video_jump_row, text="+1帧", height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=lambda: self._nudge_video_frame(1)).grid(row=0, column=2, sticky="ew", padx=SP["xs"])
+        ctk.CTkButton(video_jump_row, text="+10s", height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=lambda: self._nudge_video_time(10.0)).grid(row=0, column=3, sticky="ew", padx=SP["xs"])
+        ctk.CTkButton(video_jump_row, text="设为起点", height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._apply_video_current_as_start).grid(row=0, column=4, sticky="ew", padx=SP["xs"])
+        ctk.CTkButton(video_jump_row, text="设为终点", height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._apply_video_current_as_end).grid(row=0, column=5, sticky="ew", padx=SP["xs"])
+        ctk.CTkButton(video_jump_row, text="整段", height=30, fg_color=COLOR["sidebar_hover"], hover_color=COLOR["btn_dark_hover"], command=self._apply_video_full_range).grid(row=0, column=6, sticky="ew", padx=SP["xs"])
+        ctk.CTkButton(video_jump_row, text="渲染当前帧", height=30, fg_color=COLOR["primary"], hover_color=COLOR["primary_hover"], command=self._render_current_video_frame).grid(row=0, column=7, sticky="ew", padx=(SP["xs"], 0))
 
         self.video_preset_row = ctk.CTkFrame(timeline_card, fg_color="transparent")
-        self.video_preset_row.grid(row=6, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
+        self.video_preset_row.grid(row=7, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
         self.video_preset_row.grid_columnconfigure((0, 1, 2), weight=1)
         self.video_preset_a = ctk.CTkButton(self.video_preset_row, text="平滑 GIF", height=30, fg_color=COLOR["card_alt"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=lambda: self._apply_video_preset("smooth"))
         self.video_preset_a.grid(row=0, column=0, sticky="ew", padx=(0, SP["xs"]))
@@ -2095,7 +2297,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.video_preset_c.grid(row=0, column=2, sticky="ew", padx=(SP["xs"], 0))
 
         self.video_points_card = ctk.CTkFrame(timeline_card, fg_color=COLOR["card_alt"], corner_radius=RADIUS["lg"], border_width=1, border_color=COLOR["border"])
-        self.video_points_card.grid(row=7, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
+        self.video_points_card.grid(row=8, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
         self.video_points_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(self.video_points_card, text="截图点位", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=0, column=0, sticky="w", padx=SP["md"], pady=(SP["sm"], SP["xs"]))
         ctk.CTkLabel(self.video_points_card, textvariable=self.video_points_var, text_color=COLOR["text_muted"], font=(*FONT, 10), wraplength=620, justify="left").grid(row=1, column=0, sticky="ew", padx=SP["md"], pady=(0, SP["xs"]))
@@ -2110,12 +2312,14 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         ctk.CTkButton(video_points_action, text="清空点位", height=28, fg_color=COLOR["sidebar_hover"], hover_color=COLOR["btn_dark_hover"], command=self._clear_video_thumbnail_points).grid(row=0, column=2, sticky="ew", padx=(SP["xs"], 0))
 
         video_range_row = ctk.CTkFrame(timeline_card, fg_color="transparent")
-        video_range_row.grid(row=8, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
+        video_range_row.grid(row=9, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
         video_range_row.grid_columnconfigure((1, 3), weight=1)
-        ctk.CTkLabel(video_range_row, text="起点", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=0, column=0, padx=(0, SP["xs"]))
+        self.video_range_start_label = ctk.CTkLabel(video_range_row, text="起点", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold"))
+        self.video_range_start_label.grid(row=0, column=0, padx=(0, SP["xs"]))
         self.video_range_start_entry = ctk.CTkEntry(video_range_row, textvariable=self.video_start_var, height=30, border_color=COLOR["border"])
         self.video_range_start_entry.grid(row=0, column=1, sticky="ew", padx=(0, SP["sm"]))
-        ctk.CTkLabel(video_range_row, text="时长", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=0, column=2, padx=(0, SP["xs"]))
+        self.video_range_duration_label = ctk.CTkLabel(video_range_row, text="时长", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold"))
+        self.video_range_duration_label.grid(row=0, column=2, padx=(0, SP["xs"]))
         self.video_range_duration_entry = ctk.CTkEntry(video_range_row, textvariable=self.video_duration_var, height=30, border_color=COLOR["border"])
         self.video_range_duration_entry.grid(row=0, column=3, sticky="ew")
         self.video_range_start_entry.bind("<FocusOut>", lambda _e: self._sync_video_preview_from_entries())
@@ -2125,7 +2329,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
         # 视频裁剪区间：双手柄时间轴（与播放头滑块分离，专门选段）
         video_trim_frame = ctk.CTkFrame(timeline_card, fg_color="transparent")
-        video_trim_frame.grid(row=9, column=0, sticky="ew", padx=SP["lg"], pady=(SP["xs"], SP["sm"]))
+        video_trim_frame.grid(row=10, column=0, sticky="ew", padx=SP["lg"], pady=(SP["xs"], SP["sm"]))
         video_trim_frame.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(video_trim_frame, text="选中区间", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=0, column=0, sticky="w", padx=(0, SP["xs"]))
         self.video_trim_readout_var = ctk.StringVar(value="起点 0.00s → 终点 0.00s · 时长 0.00s")
@@ -2133,11 +2337,11 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.video_trim_readout_label.grid(row=0, column=1, sticky="e")
 
         self.video_trim_band = tk.Canvas(timeline_card, height=22, bg=COLOR["info_bg"], highlightthickness=0)
-        self.video_trim_band.grid(row=10, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
+        self.video_trim_band.grid(row=11, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
         self.video_trim_band.bind("<Configure>", lambda _e: self._draw_video_trim_band())
 
         video_trim_sliders = ctk.CTkFrame(timeline_card, fg_color="transparent")
-        video_trim_sliders.grid(row=11, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
+        video_trim_sliders.grid(row=12, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
         video_trim_sliders.grid_columnconfigure((1, 3), weight=1)
         ctk.CTkLabel(video_trim_sliders, text="起点", text_color=COLOR["text_subheading"], font=(*FONT, 11)).grid(row=0, column=0, padx=(0, SP["xs"]))
         self.video_trim_start_slider = ctk.CTkSlider(video_trim_sliders, from_=0, to=100, number_of_steps=200, command=self._on_video_trim_start_slider)
@@ -2151,26 +2355,45 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         video_trim_actions.grid_columnconfigure((0, 1), weight=1)
         ctk.CTkButton(video_trim_actions, text="预览裁剪段", height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._preview_video_trim_segment).grid(row=0, column=0, sticky="ew", padx=(0, SP["xs"]))
         ctk.CTkButton(video_trim_actions, text="用当前画面设起点", height=30, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._apply_video_current_as_start).grid(row=0, column=1, sticky="ew", padx=(SP["xs"], 0))
+        self.video_timeline_card.grid_remove()
 
-        controls_card = self._make_card(parent, "导入与导出", 2)
+        controls_card = self._make_card(parent, "导入与导出", 1)
         controls_card.grid_configure(padx=6, pady=(0, 6))
         controls_card.grid_columnconfigure((1, 3), weight=1)
         ctk.CTkLabel(controls_card, text="输入视频", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=1, column=0, sticky="w", padx=SP["lg"], pady=(0, SP["xs"]))
-        self.video_input_entry = ctk.CTkEntry(controls_card, textvariable=self.input_var, height=32, border_color=COLOR["border"])
+        self.video_input_entry = ctk.CTkEntry(controls_card, textvariable=self.input_var, height=UI["entry"], border_color=COLOR["border"])
         self.video_input_entry.grid(row=1, column=1, columnspan=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["xs"]))
         self.video_queue_control_frame = self._build_queue_control_row(controls_card, "队列顺序")
-        self.video_queue_control_frame.grid(row=2, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
+        self.video_queue_control_frame.grid(row=2, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, 2))
+
+        self.video_edit_action_frame = ctk.CTkFrame(controls_card, fg_color="transparent")
+        self.video_edit_action_frame.grid(row=3, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, 2))
+        self.video_edit_action_frame.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(self.video_edit_action_frame, text="编辑动作", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=0, column=0, sticky="w", padx=(0, SP["xs"]))
+        self.video_edit_action_menu = ctk.CTkOptionMenu(
+            self.video_edit_action_frame,
+            variable=self.video_edit_action_var,
+            values=VIDEO_EDIT_ACTIONS,
+            height=UI["button_sm"],
+            fg_color=COLOR["btn_secondary"],
+            button_color=COLOR["sidebar_hover"],
+            text_color=COLOR["text"],
+            command=lambda _value: self._refresh_special_workbench_state(),
+        )
+        self.video_edit_action_menu.grid(row=0, column=1, sticky="ew")
+        self.video_edit_action_frame.grid_remove()
+
         self.video_fps_label = ctk.CTkLabel(controls_card, text="FPS", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold"))
-        self.video_fps_label.grid(row=3, column=0, sticky="w", padx=SP["lg"], pady=(0, SP["xs"]))
-        self.video_workbench_fps_entry = ctk.CTkEntry(controls_card, textvariable=self.video_fps_var, height=30, border_color=COLOR["border"])
-        self.video_workbench_fps_entry.grid(row=3, column=1, sticky="ew", padx=(0, SP["sm"]), pady=(0, SP["xs"]))
-        ctk.CTkLabel(controls_card, text="宽度", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=3, column=2, sticky="w", padx=(0, SP["xs"]), pady=(0, SP["xs"]))
-        self.video_workbench_width_entry = ctk.CTkEntry(controls_card, textvariable=self.video_width_var, height=30, border_color=COLOR["border"])
-        self.video_workbench_width_entry.grid(row=3, column=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["xs"]))
+        self.video_fps_label.grid(row=4, column=0, sticky="w", padx=SP["lg"], pady=(0, SP["xs"]))
+        self.video_workbench_fps_entry = ctk.CTkEntry(controls_card, textvariable=self.video_fps_var, height=UI["entry"], border_color=COLOR["border"])
+        self.video_workbench_fps_entry.grid(row=4, column=1, sticky="ew", padx=(0, SP["sm"]), pady=(0, SP["xs"]))
+        ctk.CTkLabel(controls_card, text="宽度", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=4, column=2, sticky="w", padx=(0, SP["xs"]), pady=(0, SP["xs"]))
+        self.video_workbench_width_entry = ctk.CTkEntry(controls_card, textvariable=self.video_width_var, height=UI["entry"], border_color=COLOR["border"])
+        self.video_workbench_width_entry.grid(row=4, column=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["xs"]))
 
         # ---- video_resize 专属面板：比例锁 / 高度 / 策略 / 平台预设 / 读数 ----
         self.video_resize_controls_frame = ctk.CTkFrame(controls_card, fg_color=COLOR["card_alt"], corner_radius=RADIUS["md"], border_width=1, border_color=COLOR["border"])
-        self.video_resize_controls_frame.grid(row=4, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
+        self.video_resize_controls_frame.grid(row=5, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
         self.video_resize_controls_frame.grid_columnconfigure((1, 3), weight=1)
         self.video_resize_lock_switch = ctk.CTkSwitch(
             self.video_resize_controls_frame, text="锁定比例", variable=self.video_keep_aspect_var,
@@ -2178,7 +2401,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         )
         self.video_resize_lock_switch.grid(row=0, column=0, columnspan=2, sticky="w", padx=SP["md"], pady=(SP["sm"], SP["xs"]))
         ctk.CTkLabel(self.video_resize_controls_frame, text="高度", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=0, column=2, sticky="e", padx=(0, SP["xs"]), pady=(SP["sm"], SP["xs"]))
-        self.video_resize_height_entry = ctk.CTkEntry(self.video_resize_controls_frame, textvariable=self.video_height_var, height=30, border_color=COLOR["border"])
+        self.video_resize_height_entry = ctk.CTkEntry(self.video_resize_controls_frame, textvariable=self.video_height_var, height=UI["entry"], border_color=COLOR["border"])
         self.video_resize_height_entry.grid(row=0, column=3, sticky="ew", padx=(0, SP["md"]), pady=(SP["sm"], SP["xs"]))
 
         ctk.CTkLabel(self.video_resize_controls_frame, text="比例不符时", text_color=COLOR["text_subheading"], font=(*FONT, 11)).grid(row=1, column=0, sticky="w", padx=SP["md"], pady=(0, SP["xs"]))
@@ -2190,13 +2413,13 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
         self.video_resize_preset_frame = ctk.CTkFrame(self.video_resize_controls_frame, fg_color="transparent")
         self.video_resize_preset_frame.grid(row=2, column=0, columnspan=4, sticky="ew", padx=SP["md"], pady=(0, SP["xs"]))
-        self.video_resize_preset_frame.grid_columnconfigure(tuple(range(6)), weight=1)
+        self.video_resize_preset_frame.grid_columnconfigure(tuple(range(8)), weight=1)
         for col, (label, w, h) in enumerate([
-            ("抖音竖屏", 1080, 1920), ("横屏16:9", 1920, 1080), ("微信750", 750, 0),
-            ("方形", 1080, 1080), ("720P", 1280, 720), ("1080P", 1920, 1080),
+            ("360P小", 640, 360), ("480P小", 854, 480), ("540P", 960, 540), ("720P", 1280, 720),
+            ("1080P", 1920, 1080), ("竖屏720", 720, 1280), ("竖屏1080", 1080, 1920), ("方形720", 720, 720),
         ]):
             ctk.CTkButton(
-                self.video_resize_preset_frame, text=label, height=28, font=(*FONT, 10),
+                self.video_resize_preset_frame, text=label, height=UI["button_sm"], font=(*FONT, 10),
                 fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"],
                 command=lambda w=w, h=h: self._apply_video_resize_preset(w, h),
             ).grid(row=0, column=col, sticky="ew", padx=(0, SP["xs"]), pady=(0, SP["xs"]))
@@ -2206,7 +2429,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
         # ---- video_concat 专属面板：各段信息 + 兼容检查 ----
         self.video_concat_controls_frame = ctk.CTkFrame(controls_card, fg_color=COLOR["card_alt"], corner_radius=RADIUS["md"], border_width=1, border_color=COLOR["border"])
-        self.video_concat_controls_frame.grid(row=4, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
+        self.video_concat_controls_frame.grid(row=5, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
         self.video_concat_controls_frame.grid_columnconfigure(1, weight=1)
         self.video_concat_controls_frame.grid_remove()
         concat_head = ctk.CTkFrame(self.video_concat_controls_frame, fg_color="transparent")
@@ -2221,12 +2444,24 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.video_concat_compat_label.grid(row=2, column=0, columnspan=4, sticky="ew", padx=SP["md"], pady=(0, SP["sm"]))
 
         button_row = ctk.CTkFrame(controls_card, fg_color="transparent")
-        button_row.grid(row=5, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
-        button_row.grid_columnconfigure((0, 1, 2), weight=1)
-        ctk.CTkButton(button_row, text="导入视频", height=34, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._select_input).grid(row=0, column=0, sticky="ew", padx=(0, SP["xs"]))
-        self.video_workbench_run_button = ctk.CTkButton(button_row, text="开始处理", height=34, fg_color=COLOR["primary"], hover_color=COLOR["primary_hover"], command=self._start_process)
-        self.video_workbench_run_button.grid(row=0, column=1, sticky="ew", padx=SP["xs"])
-        ctk.CTkButton(button_row, text="打开目录", height=34, fg_color=COLOR["sidebar_hover"], hover_color=COLOR["btn_dark_hover"], command=self._open_output_folder).grid(row=0, column=2, sticky="ew", padx=(SP["xs"], 0))
+        button_row.grid(row=6, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
+        button_row.grid_columnconfigure((0, 1, 2, 3), weight=1)
+        ctk.CTkButton(button_row, text="导入视频", height=UI["button"], corner_radius=RADIUS["md"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._select_input).grid(row=0, column=0, sticky="ew", padx=(0, SP["xs"]))
+        ctk.CTkButton(button_row, text="导入文件夹", height=UI["button"], corner_radius=RADIUS["md"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._select_input_folder).grid(row=0, column=1, sticky="ew", padx=SP["xs"])
+        self.video_workbench_run_button = ctk.CTkButton(button_row, text="开始处理", height=UI["button"], corner_radius=RADIUS["md"], fg_color=COLOR["primary"], hover_color=COLOR["primary_hover"], command=self._start_process)
+        self.video_workbench_run_button.grid(row=0, column=2, sticky="ew", padx=SP["xs"])
+        ctk.CTkButton(button_row, text="打开目录", height=UI["button"], corner_radius=RADIUS["md"], fg_color=COLOR["sidebar_hover"], hover_color=COLOR["btn_dark_hover"], command=self._open_output_folder).grid(row=0, column=3, sticky="ew", padx=(SP["xs"], 0))
+        self.video_timeline_toggle_button = ctk.CTkButton(
+            controls_card,
+            text="展开时间轴 / 精确剪辑",
+            height=UI["button_sm"],
+            corner_radius=RADIUS["sm"],
+            fg_color=COLOR["btn_secondary"],
+            text_color=COLOR["text"],
+            hover_color=COLOR["btn_secondary_hover"],
+            command=self._toggle_video_timeline,
+        )
+        self.video_timeline_toggle_button.grid(row=7, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
 
     def _build_gif_workbench(self, parent: ctk.CTkScrollableFrame) -> None:
         preview_card = self._make_card(parent, "GIF 工作台", 0)
@@ -2248,11 +2483,11 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         gif_summary_card = ctk.CTkFrame(preview_card, fg_color=COLOR["card_alt"], corner_radius=RADIUS["lg"], border_width=1, border_color=COLOR["border"])
         gif_summary_card.grid(row=1, column=1, sticky="nsew", padx=(SP["sm"], SP["lg"]), pady=(0, SP["sm"]))
         gif_summary_card.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(gif_summary_card, text="帧与导出摘要", text_color=COLOR["text_heading"], font=(*FONT, 14, "bold")).grid(
-            row=0, column=0, sticky="w", padx=SP["md"], pady=(SP["sm"], SP["xs"])
+        ctk.CTkLabel(gif_summary_card, text="帧与导出摘要", text_color=COLOR["text_heading"], font=(*FONT, 12, "bold")).grid(
+            row=0, column=0, sticky="w", padx=SP["md"], pady=(SP["xs"], 0)
         )
-        ctk.CTkLabel(gif_summary_card, textvariable=self.gif_summary_var, text_color=COLOR["text"], font=(*FONT, 11), wraplength=280, justify="left").grid(
-            row=1, column=0, sticky="ew", padx=SP["md"], pady=(0, SP["xs"])
+        ctk.CTkLabel(gif_summary_card, textvariable=self.gif_summary_var, text_color=COLOR["text"], font=(*FONT, 10), wraplength=280, justify="left").grid(
+            row=1, column=0, sticky="ew", padx=SP["md"], pady=(0, 0)
         )
         ctk.CTkLabel(gif_summary_card, textvariable=self.gif_playhead_var, text_color=COLOR["primary"], font=(*FONT, 12, "bold")).grid(
             row=2, column=0, sticky="w", padx=SP["md"], pady=(0, SP["xs"])
@@ -2270,12 +2505,13 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             row=6, column=0, sticky="ew", padx=SP["md"], pady=(0, SP["sm"])
         )
 
-        frame_card = self._make_card(parent, "帧时间轴", 1)
+        frame_card = self._make_card(parent, "帧时间轴", 2)
+        self.gif_frame_card = frame_card
         frame_card.grid_configure(padx=6, pady=(0, 6))
         frame_card.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(frame_card, text="围绕帧来操作：先看每一帧，再决定抽哪一帧、从哪里截、速度要不要改。", text_color=COLOR["text_muted"], font=(*FONT, 10), justify="left").grid(
-            row=1, column=0, sticky="w", padx=SP["lg"], pady=(0, SP["xs"])
-        )
+        self.gif_timeline_hint_label = ctk.CTkLabel(frame_card, text="围绕帧来操作：先看每一帧，再决定抽哪一帧、从哪里截、速度要不要改。", text_color=COLOR["text_muted"], font=(*FONT, 10), justify="left")
+        self.gif_timeline_hint_label.grid(row=1, column=0, sticky="w", padx=SP["lg"], pady=(0, SP["xs"]))
+        self.gif_timeline_hint_label.grid_remove()
         self.gif_seek_slider = ctk.CTkSlider(frame_card, from_=0, to=100, number_of_steps=100, command=self._on_gif_seek_slider)
         self.gif_seek_slider.grid(row=2, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
         self.gif_seek_slider.set(0)
@@ -2423,29 +2659,60 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         ctk.CTkButton(self.gif_merge_sort_row, text="上移一段", width=84, height=28, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=lambda: self._move_gif_merge_segment(-1)).grid(row=0, column=1, padx=(0, SP["xs"]))
         ctk.CTkButton(self.gif_merge_sort_row, text="下移一段", width=84, height=28, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=lambda: self._move_gif_merge_segment(1)).grid(row=0, column=2, padx=(0, SP["xs"]))
         ctk.CTkButton(self.gif_merge_sort_row, text="移除该段", width=84, height=28, fg_color=COLOR["card_danger"], text_color=COLOR["text_danger"], hover_color=COLOR["danger_border"], command=self._remove_gif_merge_segment).grid(row=0, column=3, padx=(0, SP["xs"]))
+        self.gif_frame_card.grid_remove()
 
-        controls_card = self._make_card(parent, "导入与导出", 2)
+        controls_card = self._make_card(parent, "导入与导出", 1)
         controls_card.grid_configure(padx=6, pady=(0, 6))
         controls_card.grid_columnconfigure((1, 3), weight=1)
         ctk.CTkLabel(controls_card, text="输入 GIF", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=1, column=0, sticky="w", padx=SP["lg"], pady=(0, SP["xs"]))
-        self.gif_input_entry = ctk.CTkEntry(controls_card, textvariable=self.input_var, height=32, border_color=COLOR["border"])
+        self.gif_input_entry = ctk.CTkEntry(controls_card, textvariable=self.input_var, height=UI["entry"], border_color=COLOR["border"])
         self.gif_input_entry.grid(row=1, column=1, columnspan=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["xs"]))
         self.gif_queue_control_frame = self._build_queue_control_row(controls_card, "队列顺序")
-        self.gif_queue_control_frame.grid(row=2, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["xs"]))
-        ctk.CTkLabel(controls_card, text="宽度", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=3, column=0, sticky="w", padx=SP["lg"], pady=(0, SP["xs"]))
-        self.gif_workbench_width_entry = ctk.CTkEntry(controls_card, textvariable=self.video_width_var, height=30, border_color=COLOR["border"])
-        self.gif_workbench_width_entry.grid(row=3, column=1, sticky="ew", padx=(0, SP["sm"]), pady=(0, SP["xs"]))
-        ctk.CTkLabel(controls_card, text="导出名", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=3, column=2, sticky="w", padx=(0, SP["xs"]), pady=(0, SP["xs"]))
-        self.gif_output_name_entry = ctk.CTkEntry(controls_card, textvariable=self.output_name_var, height=30, border_color=COLOR["border"])
-        self.gif_output_name_entry.grid(row=3, column=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["xs"]))
+        self.gif_queue_control_frame.grid(row=2, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, 2))
+
+        self.gif_edit_action_frame = ctk.CTkFrame(controls_card, fg_color="transparent")
+        self.gif_edit_action_frame.grid(row=3, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, 2))
+        self.gif_edit_action_frame.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(self.gif_edit_action_frame, text="编辑动作", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=0, column=0, sticky="w", padx=(0, SP["xs"]))
+        self.gif_edit_action_menu = ctk.CTkOptionMenu(
+            self.gif_edit_action_frame,
+            variable=self.batch_action_var,
+            values=GIF_EDIT_ACTIONS,
+            height=UI["button_sm"],
+            fg_color=COLOR["btn_secondary"],
+            button_color=COLOR["sidebar_hover"],
+            text_color=COLOR["text"],
+            command=lambda _value: self._refresh_special_workbench_state(),
+        )
+        self.gif_edit_action_menu.grid(row=0, column=1, sticky="ew")
+        self.gif_edit_action_frame.grid_remove()
+
+        ctk.CTkLabel(controls_card, text="宽度", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=4, column=0, sticky="w", padx=SP["lg"], pady=(0, SP["xs"]))
+        self.gif_workbench_width_entry = ctk.CTkEntry(controls_card, textvariable=self.video_width_var, height=UI["entry"], border_color=COLOR["border"])
+        self.gif_workbench_width_entry.grid(row=4, column=1, sticky="ew", padx=(0, SP["sm"]), pady=(0, SP["xs"]))
+        ctk.CTkLabel(controls_card, text="导出名", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold")).grid(row=4, column=2, sticky="w", padx=(0, SP["xs"]), pady=(0, SP["xs"]))
+        self.gif_output_name_entry = ctk.CTkEntry(controls_card, textvariable=self.output_name_var, height=UI["entry"], border_color=COLOR["border"])
+        self.gif_output_name_entry.grid(row=4, column=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["xs"]))
 
         button_row = ctk.CTkFrame(controls_card, fg_color="transparent")
-        button_row.grid(row=4, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
-        button_row.grid_columnconfigure((0, 1, 2), weight=1)
-        ctk.CTkButton(button_row, text="导入 GIF", height=34, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._select_input).grid(row=0, column=0, sticky="ew", padx=(0, SP["xs"]))
-        self.gif_workbench_run_button = ctk.CTkButton(button_row, text="开始处理", height=34, fg_color=COLOR["primary"], hover_color=COLOR["primary_hover"], command=self._start_process)
-        self.gif_workbench_run_button.grid(row=0, column=1, sticky="ew", padx=SP["xs"])
-        ctk.CTkButton(button_row, text="打开目录", height=34, fg_color=COLOR["sidebar_hover"], hover_color=COLOR["btn_dark_hover"], command=self._open_output_folder).grid(row=0, column=2, sticky="ew", padx=(SP["xs"], 0))
+        button_row.grid(row=5, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
+        button_row.grid_columnconfigure((0, 1, 2, 3), weight=1)
+        ctk.CTkButton(button_row, text="导入 GIF", height=UI["button"], corner_radius=RADIUS["md"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._select_input).grid(row=0, column=0, sticky="ew", padx=(0, SP["xs"]))
+        ctk.CTkButton(button_row, text="导入文件夹", height=UI["button"], corner_radius=RADIUS["md"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=self._select_input_folder).grid(row=0, column=1, sticky="ew", padx=SP["xs"])
+        self.gif_workbench_run_button = ctk.CTkButton(button_row, text="开始处理", height=UI["button"], corner_radius=RADIUS["md"], fg_color=COLOR["primary"], hover_color=COLOR["primary_hover"], command=self._start_process)
+        self.gif_workbench_run_button.grid(row=0, column=2, sticky="ew", padx=SP["xs"])
+        ctk.CTkButton(button_row, text="打开目录", height=UI["button"], corner_radius=RADIUS["md"], fg_color=COLOR["sidebar_hover"], hover_color=COLOR["btn_dark_hover"], command=self._open_output_folder).grid(row=0, column=3, sticky="ew", padx=(SP["xs"], 0))
+        self.gif_timeline_toggle_button = ctk.CTkButton(
+            controls_card,
+            text="展开帧时间轴 / 精确抽帧",
+            height=UI["button_sm"],
+            corner_radius=RADIUS["sm"],
+            fg_color=COLOR["btn_secondary"],
+            text_color=COLOR["text"],
+            hover_color=COLOR["btn_secondary_hover"],
+            command=self._toggle_gif_timeline,
+        )
+        self.gif_timeline_toggle_button.grid(row=6, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
 
     def _build_templates_page(self, parent: ctk.CTkScrollableFrame) -> None:
         intro = ctk.CTkFrame(parent, fg_color=COLOR["card"], corner_radius=RADIUS["xl"], border_width=1, border_color=COLOR["border"])
@@ -2599,39 +2866,78 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
     def _make_card(self, parent: ctk.CTkFrame, title: str, row: int) -> ctk.CTkFrame:
         card = ctk.CTkFrame(parent, fg_color=COLOR["card"], corner_radius=RADIUS["xl"], border_width=1, border_color=COLOR["border"])
-        card.grid(row=row, column=0, sticky="ew", padx=6, pady=6)
+        card.grid(row=row, column=0, sticky="ew", padx=4, pady=8)
         card.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(card, text=title, text_color=COLOR["text_heading"], font=(*FONT, 18, "bold")).grid(
-            row=0, column=0, columnspan=2, sticky="w", padx=SP["lg"], pady=(SP["sm"], SP["sm"])
+        ctk.CTkLabel(card, text=title, text_color=COLOR["text_heading"], font=(*FONT, 14, "bold")).grid(
+            row=0, column=0, columnspan=2, sticky="w", padx=SP["lg"], pady=(SP["xs"], SP["xs"])
         )
         return card
 
     def _make_bottom_card(self, parent: ctk.CTkFrame, title: str, column: int) -> ctk.CTkFrame:
         card = ctk.CTkFrame(parent, fg_color=COLOR["card"], corner_radius=RADIUS["xl"], border_width=1, border_color=COLOR["border"])
-        card.grid(row=0, column=column, sticky="ew", padx=6, pady=6)
+        card.grid(row=0, column=column, sticky="ew", padx=6, pady=8)
         card.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(card, text=title, text_color=COLOR["text_heading"], font=(*FONT, 18, "bold")).grid(
-            row=0, column=0, sticky="w", padx=SP["lg"], pady=(SP["md"], SP["md"])
+        ctk.CTkLabel(card, text=title, text_color=COLOR["text_heading"], font=(*FONT, 14, "bold")).grid(
+            row=0, column=0, sticky="w", padx=SP["lg"], pady=(SP["xs"], SP["xs"])
         )
         return card
+
+    def _build_status_rail(self, parent: ctk.CTkFrame) -> None:
+        rail = ctk.CTkFrame(
+            parent,
+            fg_color=COLOR["card_alt"],
+            corner_radius=RADIUS["xl"],
+            border_width=1,
+            border_color=COLOR["border"],
+        )
+        self.status_rail = rail
+        rail.grid(row=3, column=0, sticky="ew", pady=(SP["sm"], 0))
+        rail.grid_columnconfigure(0, weight=0)
+        rail.grid_columnconfigure(1, weight=1)
+        rail.grid_columnconfigure(2, weight=2)
+        rail.grid_columnconfigure(3, weight=2)
+
+        items = (
+            ("状态", self.status_var, 0, 130),
+            ("模式", self.mode_title_var, 1, 210),
+            ("结果", self.last_result_var, 2, 360),
+            ("输出", self.final_path_var, 3, 360),
+        )
+        for title, var, col, wrap in items:
+            cell = ctk.CTkFrame(rail, fg_color="transparent")
+            cell.grid(row=0, column=col, sticky="ew", padx=(SP["lg"] if col == 0 else SP["sm"], SP["lg"] if col == 3 else SP["sm"]), pady=(SP["sm"], SP["xs"]))
+            cell.grid_columnconfigure(0, weight=1)
+            ctk.CTkLabel(cell, text=title, text_color=COLOR["text_hint"], font=(*FONT, 10, "bold")).grid(row=0, column=0, sticky="w")
+            ctk.CTkLabel(cell, textvariable=var, text_color=COLOR["text"], font=(*FONT, 11), wraplength=wrap, justify="left").grid(row=1, column=0, sticky="ew", pady=(2, 0))
+
+        self.progress_bar = ctk.CTkProgressBar(
+            rail,
+            height=3,
+            corner_radius=2,
+            fg_color=COLOR["border"],
+            progress_color=COLOR["primary"],
+            mode="indeterminate",
+        )
+        self.progress_bar.grid(row=1, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
+        self.progress_bar.set(0)
 
     def _build_asset_card(self, card: ctk.CTkFrame) -> None:
         card.grid_columnconfigure(0, weight=1)
         card.grid_columnconfigure(1, weight=1)
         card.grid_rowconfigure(1, weight=1)
 
-        input_panel = ctk.CTkFrame(card, fg_color="transparent")
+        input_panel = ctk.CTkFrame(card, fg_color=COLOR["card_alt"], corner_radius=RADIUS["lg"], border_width=1, border_color=COLOR["border_light"])
         self.input_panel = input_panel
-        input_panel.grid(row=1, column=0, sticky="nsew", padx=(SP["lg"], SP["sm"]), pady=(0, SP["md"]))
+        input_panel.grid(row=1, column=0, sticky="nsew", padx=(SP["xl"], SP["sm"]), pady=(0, SP["lg"]))
         input_panel.grid_columnconfigure(1, weight=1)
 
-        output_panel = ctk.CTkFrame(card, fg_color="transparent")
+        output_panel = ctk.CTkFrame(card, fg_color=COLOR["card_alt"], corner_radius=RADIUS["lg"], border_width=1, border_color=COLOR["border_light"])
         self.output_panel = output_panel
-        output_panel.grid(row=1, column=1, sticky="nsew", padx=(SP["sm"], SP["lg"]), pady=(0, SP["md"]))
+        output_panel.grid(row=1, column=1, sticky="nsew", padx=(SP["sm"], SP["xl"]), pady=(0, SP["lg"]))
         output_panel.grid_columnconfigure(1, weight=1)
 
         self.input_media_title = ctk.CTkLabel(input_panel, text="输入预览", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold"))
-        self.input_media_title.grid(row=0, column=0, sticky="w", pady=(0, SP["xs"]))
+        self.input_media_title.grid(row=0, column=0, sticky="w", padx=SP["md"], pady=(SP["md"], SP["xs"]))
         self.input_preview_box = ctk.CTkLabel(
             input_panel,
             text="输入图片区\n点击选择或拖入图片",
@@ -2643,7 +2949,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             justify="center",
             font=(*FONT, 15, "bold"),
         )
-        self.input_preview_box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, SP["xs"]))
+        self.input_preview_box.grid(row=1, column=0, columnspan=2, sticky="ew", padx=SP["md"], pady=(0, SP["sm"]))
         self.input_preview_box.configure(cursor="hand2")
         self.input_preview_box.bind("<Button-1>", lambda _e: self._select_input())
         self.input_preview_note_label = ctk.CTkLabel(
@@ -2654,41 +2960,44 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             wraplength=340,
             justify="center",
         )
-        self.input_preview_note_label.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(0, SP["sm"]))
+        self.input_preview_note_label.grid(row=2, column=0, columnspan=2, sticky="ew", padx=SP["md"], pady=(0, SP["sm"]))
         self.input_label = ctk.CTkLabel(input_panel, text="输入图片", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold"))
-        self.input_label.grid(row=3, column=0, sticky="w", pady=(0, SP["xs"]))
+        self.input_label.grid(row=3, column=0, sticky="w", padx=SP["md"], pady=(0, SP["xs"]))
         input_row = ctk.CTkFrame(input_panel, fg_color="transparent")
-        input_row.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(0, SP["sm"]))
+        input_row.grid(row=4, column=0, columnspan=2, sticky="ew", padx=SP["md"], pady=(0, SP["md"]))
         input_row.grid_columnconfigure(0, weight=1)
-        self.input_entry = ctk.CTkEntry(input_row, textvariable=self.input_var, height=32, border_color=COLOR["border"], placeholder_text="选择或拖入输入图片")
+        self.input_entry = ctk.CTkEntry(input_row, textvariable=self.input_var, height=UI["entry"], border_color=COLOR["border"], placeholder_text="选择、拖入或导入文件夹")
         self.input_entry.grid(row=0, column=0, sticky="ew", padx=(0, SP["sm"]))
-        ctk.CTkButton(input_row, text="选图", command=self._select_input, width=74, height=32, fg_color=COLOR["sidebar_hover"], font=(*FONT, FONT_SIZES["body"], "bold")).grid(
-            row=0, column=1, sticky="e"
+        ctk.CTkButton(input_row, text="选图", command=self._select_input, width=82, height=UI["entry"], corner_radius=RADIUS["md"], fg_color=COLOR["sidebar_hover"], font=(*FONT, FONT_SIZES["body"], "bold")).grid(
+            row=0, column=1, sticky="e", padx=(0, SP["xs"])
+        )
+        ctk.CTkButton(input_row, text="文件夹", command=self._select_input_folder, width=82, height=UI["entry"], corner_radius=RADIUS["md"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, FONT_SIZES["body"], "bold")).grid(
+            row=0, column=2, sticky="e"
         )
 
         self.second_input_label = ctk.CTkLabel(input_panel, text="第二张图", text_color=COLOR["text_subheading"], font=(*FONT, 14, "bold"))
-        self.second_input_label.grid(row=5, column=0, sticky="w", pady=(0, 2))
+        self.second_input_label.grid(row=5, column=0, sticky="w", padx=SP["md"], pady=(0, 2))
         self.second_input_row = ctk.CTkFrame(input_panel, fg_color="transparent")
-        self.second_input_row.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(0, SP["xs"]))
+        self.second_input_row.grid(row=6, column=0, columnspan=2, sticky="ew", padx=SP["md"], pady=(0, SP["sm"]))
         self.second_input_row.grid_columnconfigure(0, weight=1)
-        self.second_input_entry = ctk.CTkEntry(self.second_input_row, textvariable=self.second_input_var, height=32, border_color=COLOR["border"])
+        self.second_input_entry = ctk.CTkEntry(self.second_input_row, textvariable=self.second_input_var, height=UI["entry"], border_color=COLOR["border"])
         self.second_input_entry.grid(row=0, column=0, sticky="ew", padx=(0, SP["sm"]))
-        ctk.CTkButton(self.second_input_row, text="选图", command=self._select_second_input, width=74, height=32, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, FONT_SIZES["body"], "bold")).grid(
+        ctk.CTkButton(self.second_input_row, text="选图", command=self._select_second_input, width=82, height=UI["entry"], corner_radius=RADIUS["md"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, FONT_SIZES["body"], "bold")).grid(
             row=0, column=1, sticky="e"
         )
 
         self.third_input_label = ctk.CTkLabel(input_panel, text="第三张图", text_color=COLOR["text_subheading"], font=(*FONT, 14, "bold"))
-        self.third_input_label.grid(row=7, column=0, sticky="w", pady=(0, 2))
+        self.third_input_label.grid(row=7, column=0, sticky="w", padx=SP["md"], pady=(0, 2))
         self.third_input_row = ctk.CTkFrame(input_panel, fg_color="transparent")
-        self.third_input_row.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(0, SP["xs"]))
+        self.third_input_row.grid(row=8, column=0, columnspan=2, sticky="ew", padx=SP["md"], pady=(0, SP["md"]))
         self.third_input_row.grid_columnconfigure(0, weight=1)
-        self.third_input_entry = ctk.CTkEntry(self.third_input_row, textvariable=self.third_input_var, height=32, border_color=COLOR["border"])
+        self.third_input_entry = ctk.CTkEntry(self.third_input_row, textvariable=self.third_input_var, height=UI["entry"], border_color=COLOR["border"])
         self.third_input_entry.grid(row=0, column=0, sticky="ew", padx=(0, SP["sm"]))
-        ctk.CTkButton(self.third_input_row, text="选图", command=self._select_third_input, width=74, height=32, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, FONT_SIZES["body"], "bold")).grid(
+        ctk.CTkButton(self.third_input_row, text="选图", command=self._select_third_input, width=82, height=UI["entry"], corner_radius=RADIUS["md"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, FONT_SIZES["body"], "bold")).grid(
             row=0, column=1, sticky="e"
         )
         self.output_media_title = ctk.CTkLabel(output_panel, text="输出预览", text_color=COLOR["text_subheading"], font=(*FONT, 12, "bold"))
-        self.output_media_title.grid(row=0, column=0, sticky="w", pady=(0, SP["xs"]))
+        self.output_media_title.grid(row=0, column=0, sticky="w", padx=SP["md"], pady=(SP["md"], SP["xs"]))
         self.output_preview_box = ctk.CTkLabel(
             output_panel,
             text="输出图片区\n处理完成后显示结果",
@@ -2700,7 +3009,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             justify="center",
             font=(*FONT, 15, "bold"),
         )
-        self.output_preview_box.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, SP["xs"]))
+        self.output_preview_box.grid(row=1, column=0, columnspan=2, sticky="ew", padx=SP["md"], pady=(0, SP["sm"]))
         self.output_preview_box.configure(cursor="hand2")
         self.output_preview_box.bind("<Button-1>", lambda _e: self._open_output_folder())
         self.output_preview_note_label = ctk.CTkLabel(
@@ -2711,28 +3020,29 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             wraplength=300,
             justify="center",
         )
-        self.output_preview_note_label.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(0, SP["sm"]))
+        self.output_preview_note_label.grid(row=2, column=0, columnspan=2, sticky="ew", padx=SP["md"], pady=(0, SP["sm"]))
         out_row = ctk.CTkFrame(output_panel, fg_color="transparent")
-        out_row.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, SP["xs"]))
+        out_row.grid(row=3, column=0, columnspan=2, sticky="ew", padx=SP["md"], pady=(0, SP["sm"]))
         out_row.grid_columnconfigure(0, weight=1)
-        self.output_dir_entry = ctk.CTkEntry(out_row, textvariable=self.output_dir_var, height=32, border_color=COLOR["border"], placeholder_text="输出目录")
+        self.output_dir_entry = ctk.CTkEntry(out_row, textvariable=self.output_dir_var, height=UI["entry"], border_color=COLOR["border"], placeholder_text="输出目录")
         self.output_dir_entry.grid(row=0, column=0, sticky="ew", padx=(0, SP["sm"]))
-        ctk.CTkButton(out_row, text="目录", command=self._select_output_dir, width=74, height=32, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, FONT_SIZES["body"], "bold")).grid(
+        ctk.CTkButton(out_row, text="目录", command=self._select_output_dir, width=82, height=UI["entry"], corner_radius=RADIUS["md"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, FONT_SIZES["body"], "bold")).grid(
             row=0, column=1, sticky="e"
         )
 
         name_row = ctk.CTkFrame(output_panel, fg_color="transparent")
-        name_row.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(0, SP["xs"]))
+        name_row.grid(row=4, column=0, columnspan=2, sticky="ew", padx=SP["md"], pady=(0, SP["sm"]))
         name_row.grid_columnconfigure(0, weight=1)
-        self.output_name_entry = ctk.CTkEntry(name_row, textvariable=self.output_name_var, height=32, border_color=COLOR["border"], placeholder_text="输出文件名")
+        self.output_name_entry = ctk.CTkEntry(name_row, textvariable=self.output_name_var, height=UI["entry"], border_color=COLOR["border"], placeholder_text="输出文件名")
         self.output_name_entry.grid(row=0, column=0, sticky="ew", padx=(0, SP["sm"]))
         self.output_name_entry.bind("<KeyRelease>", self._on_filename_typed)
         self.open_folder_button = ctk.CTkButton(
             name_row,
             text="打开",
             command=self._open_output_folder,
-            width=74,
-            height=32,
+            width=82,
+            height=UI["entry"],
+            corner_radius=RADIUS["md"],
             fg_color=COLOR["sidebar_hover"],
             hover_color=COLOR["btn_dark_hover"],
             state=tk.DISABLED,
@@ -2741,7 +3051,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.open_folder_button.grid(row=0, column=1, sticky="e")
 
         self.output_meta_frame = ctk.CTkFrame(output_panel, fg_color="transparent")
-        self.output_meta_frame.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(0, SP["xs"]))
+        self.output_meta_frame.grid(row=5, column=0, columnspan=2, sticky="ew", padx=SP["md"], pady=(0, SP["md"]))
         self.output_meta_frame.grid_columnconfigure(0, weight=1)
         self.output_path_value_label = ctk.CTkLabel(self.output_meta_frame, textvariable=self.final_path_var, text_color=COLOR["text"], font=(*FONT, 10), wraplength=300, justify="left")
         self.output_path_value_label.grid(row=0, column=0, sticky="ew", pady=(0, SP["xs"]))
@@ -2759,13 +3069,13 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.output_estimate_label.grid(row=1, column=0, sticky="ew")
 
         self.mode_fit_frame = ctk.CTkFrame(
-            card,
+            self.settings_card,
             fg_color=COLOR["card_alt"],
             corner_radius=RADIUS["lg"],
             border_width=1,
             border_color=COLOR["border_light"],
         )
-        self.mode_fit_frame.grid(row=2, column=0, columnspan=2, sticky="ew", padx=SP["lg"], pady=(0, SP["md"]))
+        self.mode_fit_frame.grid(row=2, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
         self.mode_fit_frame.grid_columnconfigure(0, weight=1)
         self.mode_fit_title = ctk.CTkLabel(
             self.mode_fit_frame,
@@ -2959,9 +3269,9 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         card.grid_columnconfigure(3, weight=1)
 
         self.key_label = ctk.CTkLabel(card, text="密钥", text_color=COLOR["text_subheading"], font=(*FONT, 14, "bold"))
-        self.key_label.grid(row=1, column=0, sticky="w", padx=(SP["lg"], SP["sm"]), pady=(0, SP["sm"]))
+        self.key_label.grid(row=3, column=0, sticky="w", padx=(SP["lg"], SP["sm"]), pady=(0, SP["sm"]))
         self.key_row = ctk.CTkFrame(card, fg_color="transparent")
-        self.key_row.grid(row=1, column=1, sticky="ew", padx=(0, SP["md"]), pady=(0, SP["sm"]))
+        self.key_row.grid(row=3, column=1, sticky="ew", padx=(0, SP["md"]), pady=(0, SP["sm"]))
         self.key_row.grid_columnconfigure(0, weight=1)
         self.key_entry = ctk.CTkEntry(self.key_row, textvariable=self.key_var, show="*", height=32, border_color=COLOR["border"])
         self.key_entry.grid(row=0, column=0, sticky="ew", padx=(0, SP["sm"]))
@@ -2981,9 +3291,9 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.key_strength_label.grid(row=1, column=0, columnspan=2, sticky="w", pady=(SP["xs"], 0))
 
         self.param_label = ctk.CTkLabel(card, text="分块 / 轮数", text_color=COLOR["text_subheading"], font=(*FONT, 14, "bold"))
-        self.param_label.grid(row=1, column=2, sticky="w", padx=(SP["md"], SP["sm"]), pady=(0, SP["sm"]))
+        self.param_label.grid(row=3, column=2, sticky="w", padx=(SP["md"], SP["sm"]), pady=(0, SP["sm"]))
         self.param_row = ctk.CTkFrame(card, fg_color="transparent")
-        self.param_row.grid(row=1, column=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["sm"]))
+        self.param_row.grid(row=3, column=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["sm"]))
         self.param_row.grid_columnconfigure((0, 1), weight=1)
         self.block_entry = ctk.CTkEntry(self.param_row, textvariable=self.block_var, height=32, border_color=COLOR["border"])
         self.block_entry.grid(row=0, column=0, sticky="ew", padx=(0, SP["xs"]))
@@ -2994,9 +3304,9 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.param_hint_label.grid(row=1, column=0, columnspan=2, sticky="w", pady=(SP["xs"], 0))
 
         self.gif_label = ctk.CTkLabel(card, text="帧间隔 / 循环", text_color=COLOR["text_subheading"], font=(*FONT, 14, "bold"))
-        self.gif_label.grid(row=2, column=0, sticky="w", padx=(SP["lg"], SP["sm"]), pady=(0, SP["sm"]))
+        self.gif_label.grid(row=4, column=0, sticky="w", padx=(SP["lg"], SP["sm"]), pady=(0, SP["sm"]))
         self.gif_row = ctk.CTkFrame(card, fg_color="transparent")
-        self.gif_row.grid(row=2, column=1, sticky="ew", padx=(0, SP["md"]), pady=(0, SP["sm"]))
+        self.gif_row.grid(row=4, column=1, sticky="ew", padx=(0, SP["md"]), pady=(0, SP["sm"]))
         self.gif_row.grid_columnconfigure((0, 1), weight=1)
         self.gif_duration_entry = ctk.CTkEntry(self.gif_row, textvariable=self.gif_duration_var, height=32, border_color=COLOR["border"])
         self.gif_duration_entry.grid(row=0, column=0, sticky="ew", padx=(0, SP["xs"]))
@@ -3007,9 +3317,9 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.gif_hint_label.grid(row=1, column=0, columnspan=2, sticky="w", pady=(SP["xs"], 0))
 
         self.video_label = ctk.CTkLabel(card, text="视频参数", text_color=COLOR["text_subheading"], font=(*FONT, 14, "bold"))
-        self.video_label.grid(row=2, column=2, sticky="w", padx=(SP["md"], SP["sm"]), pady=(0, SP["sm"]))
+        self.video_label.grid(row=4, column=2, sticky="w", padx=(SP["md"], SP["sm"]), pady=(0, SP["sm"]))
         self.video_row = ctk.CTkFrame(card, fg_color="transparent")
-        self.video_row.grid(row=2, column=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["sm"]))
+        self.video_row.grid(row=4, column=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["sm"]))
         self.video_row.grid_columnconfigure((0, 1, 2, 3), weight=1)
         self.video_fps_entry = ctk.CTkEntry(self.video_row, textvariable=self.video_fps_var, height=32, border_color=COLOR["border"])
         self.video_fps_entry.grid(row=0, column=0, sticky="ew", padx=(0, SP["xs"]))
@@ -3024,9 +3334,9 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.video_hint_label.grid(row=1, column=0, columnspan=4, sticky="w", pady=(SP["xs"], 0))
 
         self.image_label = ctk.CTkLabel(card, text="图片参数", text_color=COLOR["text_subheading"], font=(*FONT, 14, "bold"))
-        self.image_label.grid(row=3, column=0, sticky="w", padx=(SP["lg"], SP["sm"]), pady=(0, SP["sm"]))
+        self.image_label.grid(row=5, column=0, sticky="w", padx=(SP["lg"], SP["sm"]), pady=(0, SP["sm"]))
         self.image_row = ctk.CTkFrame(card, fg_color="transparent")
-        self.image_row.grid(row=3, column=1, sticky="ew", padx=(0, SP["md"]), pady=(0, SP["sm"]))
+        self.image_row.grid(row=5, column=1, sticky="ew", padx=(0, SP["md"]), pady=(0, SP["sm"]))
         self.image_row.grid_columnconfigure((0, 1, 2, 3), weight=1)
         self.image_width_entry = ctk.CTkEntry(self.image_row, textvariable=self.image_width_var, height=32, border_color=COLOR["border"])
         self.image_width_entry.grid(row=0, column=0, sticky="ew", padx=(0, SP["xs"]))
@@ -3050,7 +3360,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.image_hint_label.grid(row=1, column=0, columnspan=4, sticky="w", pady=(SP["xs"], 0))
 
         self.batch_label = ctk.CTkLabel(card, text="批量动作", text_color=COLOR["text_subheading"], font=(*FONT, 14, "bold"))
-        self.batch_label.grid(row=3, column=2, sticky="w", padx=(SP["md"], SP["sm"]), pady=(0, SP["sm"]))
+        self.batch_label.grid(row=5, column=2, sticky="w", padx=(SP["md"], SP["sm"]), pady=(0, SP["sm"]))
         self.batch_menu = ctk.CTkOptionMenu(
             card,
             variable=self.batch_action_var,
@@ -3061,10 +3371,10 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             button_hover_color=COLOR["btn_dark_hover"],
             dynamic_resizing=False,
         )
-        self.batch_menu.grid(row=3, column=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["sm"]))
+        self.batch_menu.grid(row=5, column=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["sm"]))
 
         self.pipeline_label = ctk.CTkLabel(card, text="流水线动作", text_color=COLOR["text_subheading"], font=(*FONT, 14, "bold"))
-        self.pipeline_label.grid(row=4, column=0, sticky="w", padx=(SP["lg"], SP["sm"]), pady=(0, SP["sm"]))
+        self.pipeline_label.grid(row=6, column=0, sticky="w", padx=(SP["lg"], SP["sm"]), pady=(0, SP["sm"]))
         self.pipeline_menu = ctk.CTkOptionMenu(
             card,
             variable=self.pipeline_action_var,
@@ -3075,10 +3385,10 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             button_hover_color=COLOR["btn_dark_hover"],
             dynamic_resizing=False,
         )
-        self.pipeline_menu.grid(row=4, column=1, sticky="ew", padx=(0, SP["md"]), pady=(0, SP["sm"]))
+        self.pipeline_menu.grid(row=6, column=1, sticky="ew", padx=(0, SP["md"]), pady=(0, SP["sm"]))
 
         self.pipeline_export_label = ctk.CTkLabel(card, text="流水线导出", text_color=COLOR["text_subheading"], font=(*FONT, 14, "bold"))
-        self.pipeline_export_label.grid(row=4, column=2, sticky="w", padx=(SP["md"], SP["sm"]), pady=(0, SP["sm"]))
+        self.pipeline_export_label.grid(row=6, column=2, sticky="w", padx=(SP["md"], SP["sm"]), pady=(0, SP["sm"]))
         self.pipeline_export_menu = ctk.CTkOptionMenu(
             card,
             variable=self.pipeline_export_var,
@@ -3089,46 +3399,62 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             button_hover_color=COLOR["btn_dark_hover"],
             dynamic_resizing=False,
         )
-        self.pipeline_export_menu.grid(row=4, column=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["sm"]))
+        self.pipeline_export_menu.grid(row=6, column=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["sm"]))
 
         self.text_label = ctk.CTkLabel(card, text="隐藏文本", text_color=COLOR["text_subheading"], font=(*FONT, 14, "bold"))
         self.advanced_toggle_button = ctk.CTkButton(
             card,
             text="展开高级参数",
-            height=28,
+            height=UI["button"],
+            corner_radius=RADIUS["md"],
             fg_color=COLOR["btn_secondary"],
             text_color=COLOR["text_heading"],
             hover_color=COLOR["btn_secondary_hover"],
             font=(*FONT, 12, "bold"),
             command=self._toggle_advanced_params,
         )
-        self.advanced_toggle_button.grid(row=5, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
+        self.advanced_toggle_button.grid(row=7, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
 
-        self.text_label.grid(row=6, column=0, sticky="nw", padx=(SP["lg"], SP["sm"]), pady=(0, SP["sm"]))
-        self.text_entry = ctk.CTkTextbox(card, height=68, border_width=1, border_color=COLOR["border"], fg_color=COLOR["card"], text_color=COLOR["text"], corner_radius=RADIUS["md"])
-        self.text_entry.grid(row=6, column=1, columnspan=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["sm"]))
+        self.text_label.grid(row=8, column=0, columnspan=4, sticky="w", padx=SP["lg"], pady=(0, SP["xs"]))
+        self.text_entry = ctk.CTkTextbox(card, height=62, border_width=1, border_color=COLOR["border"], fg_color=COLOR["card_alt"], text_color=COLOR["text"], corner_radius=RADIUS["lg"])
+        self.text_entry.grid(row=9, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["md"]))
         self.text_entry.bind("<KeyRelease>", lambda _e: (self._update_summary(), self._refresh_param_feedback(), self._refresh_hide_text_panels()))
 
         self.preset_label = ctk.CTkLabel(card, text="预设方案", text_color=COLOR["text_subheading"], font=(*FONT, 14, "bold"))
-        self.preset_label.grid(row=7, column=0, sticky="w", padx=(SP["lg"], SP["sm"]), pady=(0, SP["sm"]))
+        self.preset_label.grid(row=10, column=0, sticky="w", padx=(SP["lg"], SP["sm"]), pady=(0, SP["sm"]))
         self.preset_row = ctk.CTkFrame(card, fg_color="transparent")
-        self.preset_row.grid(row=7, column=1, columnspan=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["sm"]))
+        self.preset_row.grid(row=10, column=1, columnspan=3, sticky="ew", padx=(0, SP["lg"]), pady=(0, SP["sm"]))
         self.preset_row.grid_columnconfigure(0, weight=1)
 
         action_row = ctk.CTkFrame(card, fg_color="transparent")
-        action_row.grid(row=8, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
-        action_row.grid_columnconfigure((0, 1), weight=2)
+        action_row.grid(row=1, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
+        action_row.grid_columnconfigure(0, weight=3)
+        action_row.grid_columnconfigure(1, weight=2)
         action_row.grid_columnconfigure(2, weight=1)
-        self.run_button = ctk.CTkButton(action_row, text="开始处理", command=self._start_process, height=34, fg_color=COLOR["primary"], hover_color=COLOR["primary_hover"], font=(*FONT, FONT_SIZES["body"], "bold"))
+        action_row.grid_columnconfigure(3, weight=1)
+        self.run_button = ctk.CTkButton(action_row, text="开始处理", command=self._start_process, height=UI["button_lg"], corner_radius=RADIUS["lg"], fg_color=COLOR["primary"], hover_color=COLOR["primary_hover"], font=(*FONT, FONT_SIZES["body"], "bold"))
         self.run_button.grid(row=0, column=0, sticky="ew", padx=(0, SP["xs"]))
-        self.clear_button = ctk.CTkButton(action_row, text="清空", command=self._clear_mode_inputs, height=34, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, FONT_SIZES["body"], "bold"))
+        self.clear_button = ctk.CTkButton(action_row, text="清空", command=self._clear_mode_inputs, height=UI["button_lg"], corner_radius=RADIUS["lg"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, FONT_SIZES["body"], "bold"))
         self.clear_button.grid(row=0, column=1, sticky="ew", padx=SP["xs"])
-        self.reset_button = ctk.CTkButton(action_row, text="默认", command=self._reset_params, height=34, fg_color=COLOR["btn_secondary"], text_color=COLOR["text_muted"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, FONT_SIZES["hint"]))
-        self.reset_button.grid(row=0, column=2, sticky="ew", padx=(SP["xs"], 0))
+        self.reset_button = ctk.CTkButton(action_row, text="默认", command=self._reset_params, height=UI["button_lg"], corner_radius=RADIUS["lg"], fg_color=COLOR["btn_secondary"], text_color=COLOR["text_muted"], hover_color=COLOR["btn_secondary_hover"], font=(*FONT, FONT_SIZES["hint"]))
+        self.reset_button.grid(row=0, column=2, sticky="ew", padx=SP["xs"])
+        self.mode_fit_toggle_button = ctk.CTkButton(
+            action_row,
+            text="收起辅助",
+            command=self._toggle_mode_fit_panel,
+            height=UI["button_lg"],
+            corner_radius=RADIUS["lg"],
+            fg_color=COLOR["btn_secondary"],
+            text_color=COLOR["text_muted"],
+            hover_color=COLOR["btn_secondary_hover"],
+            font=(*FONT, FONT_SIZES["hint"]),
+        )
+        self.mode_fit_toggle_button.grid(row=0, column=3, sticky="ew", padx=(SP["xs"], 0))
 
         # 进度条（处理中显示）
-        self.progress_bar = ctk.CTkProgressBar(card, height=4, corner_radius=2, fg_color=COLOR["border"], progress_color=COLOR["primary"], mode="indeterminate")
-        self.progress_bar.grid(row=9, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
+        self.settings_progress_bar = ctk.CTkProgressBar(card, height=4, corner_radius=2, fg_color=COLOR["border"], progress_color=COLOR["primary"], mode="indeterminate")
+        self.settings_progress_bar.grid(row=11, column=0, columnspan=4, sticky="ew", padx=SP["lg"], pady=(0, SP["sm"]))
+        self.settings_progress_bar.grid_remove()
 
     def _build_output_card(self, card: ctk.CTkFrame) -> None:
         card.grid_columnconfigure(0, weight=1)
@@ -3328,6 +3654,26 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.dark_mode_var.set(not self.dark_mode_var.get())
         self._toggle_theme()
 
+    def _collapse_sidebar(self) -> None:
+        if self._sidebar_collapsed:
+            return
+        self._sidebar_collapsed = True
+        self.sidebar_frame.grid_remove()
+        self.workspace_frame.grid_configure(row=0, column=0, columnspan=2, sticky="nsew", padx=(SP["sm"], SP["sm"]), pady=(SP["xs"], SP["sm"]))
+        self.sidebar_restore_button.grid()
+        self.status_var.set("功能栏已收起")
+        self._apply_responsive_layout()
+
+    def _expand_sidebar(self) -> None:
+        if not self._sidebar_collapsed:
+            return
+        self._sidebar_collapsed = False
+        self.sidebar_frame.grid(row=0, column=0, sticky="nsew")
+        self.workspace_frame.grid_configure(row=0, column=1, columnspan=1, sticky="nsew", padx=(SP["md"], SP["sm"]), pady=(SP["xs"], SP["sm"]))
+        self.sidebar_restore_button.grid_remove()
+        self.status_var.set("功能栏已展开")
+        self._apply_responsive_layout()
+
     def _group_label_text(self, group_name: str, expanded: bool) -> str:
         icon = "▾" if expanded else "▸"
         return f"{icon} {group_name} · {len(self._mode_groups[group_name])}"
@@ -3335,9 +3681,35 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
     def _set_group_label_state(self, group_name: str, expanded: bool) -> None:
         self._group_labels[group_name].configure(text=self._group_label_text(group_name, expanded))
 
+    def _show_sidebar_button(self, mode: str) -> None:
+        button = self._mode_buttons.get(mode)
+        grid_options = self._mode_button_grid.get(mode)
+        if button is None:
+            return
+        if grid_options:
+            button.grid(**grid_options)
+        else:
+            button.grid()
+
+    def _hide_sidebar_button(self, mode: str) -> None:
+        button = self._mode_buttons.get(mode)
+        if button is not None:
+            button.grid_remove()
+
     def _toggle_advanced_params(self) -> None:
         self._advanced_params_expanded = not self._advanced_params_expanded
         self._sync_advanced_params_visibility()
+
+    def _toggle_mode_fit_panel(self) -> None:
+        self._mode_fit_collapsed = not self._mode_fit_collapsed
+        if self._mode_fit_collapsed:
+            self.mode_fit_frame.grid_remove()
+            self.mode_fit_toggle_button.configure(text="展开辅助")
+            self.status_var.set("功能辅助区已收起")
+        else:
+            self.mode_fit_toggle_button.configure(text="收起辅助")
+            self._sync_mode_fit_panel()
+            self.status_var.set("功能辅助区已展开")
 
     def _sync_advanced_params_visibility(self, reset: bool = False) -> None:
         active_count = sum(1 for value in self._advanced_sections_state.values() if value)
@@ -3417,8 +3789,31 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             self.toolbar_compact_button.configure(text="紧凑")
             self.status_var.set("已切换到舒展视图")
 
+    def _toggle_video_timeline(self) -> None:
+        self._video_timeline_expanded = not self._video_timeline_expanded
+        if self._video_timeline_expanded:
+            self.video_timeline_card.grid()
+            self._rebuild_video_strip()
+            self.video_timeline_toggle_button.configure(text="收起时间轴 / 回到快速操作")
+            self.status_var.set("视频时间轴已展开")
+        else:
+            self.video_timeline_card.grid_remove()
+            self.video_timeline_toggle_button.configure(text="展开时间轴 / 精确剪辑")
+            self.status_var.set("视频时间轴已收起")
+
+    def _toggle_gif_timeline(self) -> None:
+        self._gif_timeline_expanded = not self._gif_timeline_expanded
+        if self._gif_timeline_expanded:
+            self.gif_frame_card.grid()
+            self.gif_timeline_toggle_button.configure(text="收起帧时间轴 / 回到快速操作")
+            self.status_var.set("GIF 帧时间轴已展开")
+        else:
+            self.gif_frame_card.grid_remove()
+            self.gif_timeline_toggle_button.configure(text="展开帧时间轴 / 精确抽帧")
+            self.status_var.set("GIF 帧时间轴已收起")
+
     def _current_hint_key(self) -> str:
-        mode = self.mode_var.get()
+        mode = self._effective_mode()
         if mode == "batch_process":
             return f"{mode}:{self.batch_action_var.get()}"
         if mode == "video_pipeline":
@@ -3646,9 +4041,121 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             return
         raise ValueError(f"unknown workbench kind: {kind}")
 
+    def _confuse_action(self) -> str:
+        action = self.batch_action_var.get()
+        if action == "还原混淆图":
+            return "decode"
+        if action == "番茄混淆":
+            return "tomato_encode"
+        if action == "番茄解混淆":
+            return "tomato_decode"
+        return "encode"
+
+    def _text_steg_action(self) -> str:
+        return "read_text" if self.batch_action_var.get() == "读取隐藏文字" else "hide_text"
+
+    def _channel_action(self) -> str:
+        return "merge_channels" if self.batch_action_var.get() == "合并 RGB 通道" else "split_channels"
+
+    def _gif_edit_action(self) -> str:
+        action = self.batch_action_var.get()
+        mapping = {
+            "裁剪时长": "gif_trim",
+            "均匀切段": "gif_uniform_split",
+            "调速": "gif_speed",
+            "压缩": "gif_compress",
+            "倒放": "gif_reverse",
+            "提取首帧": "gif_first_frame",
+            "提取指定帧": "gif_extract_frame",
+            "改尺寸": "gif_resize",
+            "拆帧导出": "gif_to_images",
+        }
+        return mapping.get(action, "gif_trim")
+
+    def _video_edit_action(self) -> str:
+        action = self.video_edit_action_var.get()
+        mapping = {
+            "裁剪片段": "trim_video",
+            "均匀切段": "video_uniform_split",
+            "导出 GIF": "video_to_gif",
+            "视频截图": "video_thumbnail",
+            "视频拆帧": "video_to_images",
+            "压缩视频": "video_compress",
+            "视频静音": "video_mute",
+            "视频镜像": "video_mirror",
+            "改分辨率": "video_resize",
+            "提取音频": "extract_audio",
+            "替换音轨": "video_replace_audio",
+        }
+        return mapping.get(action, "trim_video")
+
+    def _effective_mode(self) -> str:
+        mode = self.mode_var.get()
+        if mode == "confuse":
+            return self._confuse_action()
+        if mode == "text_steg":
+            return self._text_steg_action()
+        if mode == "channels":
+            return self._channel_action()
+        if mode == "gif_edit":
+            return self._gif_edit_action()
+        if mode == "video_edit":
+            return self._video_edit_action()
+        return mode
+
+    def _refresh_action_output_name(self) -> None:
+        if self.mode_var.get() not in ("confuse", "text_steg", "channels", "gif_edit", "video_edit"):
+            return
+        raw = self.input_var.get().strip()
+        if raw and (not self._filename_dirty or not self.output_name_var.get().strip()):
+            first = Path(self._multi_input_paths[0]) if self._multi_input_paths else Path(raw)
+            self._set_default_output_name(first)
+
+    def _current_run_text(self) -> str:
+        mode = self.mode_var.get()
+        effective_mode = self._effective_mode()
+        if mode == "confuse":
+            if effective_mode == "decode":
+                return "还原这张图"
+            if effective_mode == "tomato_encode":
+                return "番茄混淆"
+            if effective_mode == "tomato_decode":
+                return "番茄解混淆"
+            return "生成混淆图"
+        if mode == "text_steg":
+            return "读取隐藏内容" if effective_mode == "read_text" else "写入隐藏文字"
+        if mode == "channels":
+            return "合并 RGB 通道" if effective_mode == "merge_channels" else "拆分图片通道"
+        if mode == "gif_edit":
+            return {
+                "gif_trim": "裁剪 GIF",
+                "gif_speed": "导出调速 GIF",
+                "gif_compress": "导出压缩 GIF",
+                "gif_reverse": "生成倒放 GIF",
+                "gif_first_frame": "提取首帧 PNG",
+                "gif_extract_frame": "提取指定帧",
+                "gif_resize": "导出新尺寸 GIF",
+                "gif_to_images": "拆分 GIF 帧",
+            }.get(effective_mode, "开始处理")
+        if mode == "video_edit":
+            return {
+                "trim_video": "裁剪视频",
+                "video_to_gif": "导出 GIF",
+                "video_thumbnail": "导出截图",
+                "video_to_images": "拆出视频帧",
+                "video_compress": "压缩视频",
+                "video_mute": "导出静音版",
+                "video_mirror": "镜像视频",
+                "video_resize": "导出新分辨率",
+                "extract_audio": "提取音频",
+                "video_replace_audio": "替换音轨",
+            }.get(effective_mode, "开始处理")
+        return MODE_META[mode].get("action_text", "开始处理")
+
     def _bind_updates(self) -> None:
         self.input_var.trace_add("write", lambda *_: self._refresh_special_workbench_state())
         self.input_var.trace_add("write", lambda *_: self._update_encode_estimate())
+        self.input_var.trace_add("write", lambda *_: self._autofill_decode_params_from_input())
         self.block_var.trace_add("write", lambda *_: self._update_encode_estimate())
         self.rounds_var.trace_add("write", lambda *_: self._update_encode_estimate())
         self.input_var.trace_add("write", lambda *_: self._update_decode_diagnose())
@@ -3672,7 +4179,8 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.image_height_var.trace_add("write", lambda *_: (self._update_summary(), self._refresh_param_feedback(), self._sync_mode_fit_panel()))
         self.image_quality_var.trace_add("write", lambda *_: (self._update_summary(), self._refresh_param_feedback(), self._sync_mode_fit_panel()))
         self.image_format_var.trace_add("write", lambda *_: (self._update_summary(), self._refresh_param_feedback(), self._sync_mode_fit_panel()))
-        self.batch_action_var.trace_add("write", lambda *_: (self._sync_mode_ui(), self._update_summary(), self._refresh_param_feedback(), self._sync_mode_fit_panel()))
+        self.batch_action_var.trace_add("write", lambda *_: (self._refresh_action_output_name(), self._sync_mode_ui(), self._update_summary(), self._refresh_param_feedback(), self._sync_mode_fit_panel()))
+        self.video_edit_action_var.trace_add("write", lambda *_: (self._refresh_action_output_name(), self._sync_mode_ui(), self._update_summary(), self._refresh_param_feedback(), self._sync_mode_fit_panel(), self._refresh_special_workbench_state()))
         self.pipeline_action_var.trace_add("write", lambda *_: (self._sync_mode_ui(), self._update_summary(), self._refresh_param_feedback(), self._sync_mode_fit_panel()))
         self.pipeline_export_var.trace_add("write", lambda *_: (self._update_summary(), self._sync_mode_fit_panel()))
         self.second_input_var.trace_add("write", lambda *_: self._update_summary())
@@ -3815,6 +4323,9 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             if mode in ("gif_trim",):
                 self._set_entry_validity(self.video_start_entry, start is not None and start >= 0)
                 self._set_entry_validity(self.video_duration_entry, duration is not None and duration > 0)
+            elif mode == "video_uniform_split":
+                self._set_entry_validity(self.video_start_entry, True)
+                self._set_entry_validity(self.video_duration_entry, duration is not None and duration >= 2 and float(duration).is_integer())
             else:
                 self._set_entry_validity(self.video_start_entry, start is not None and start >= 0)
                 self._set_entry_validity(self.video_duration_entry, duration is not None and duration > 0)
@@ -3849,6 +4360,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
     def _output_safety_text(self) -> str:
         mode = self.mode_var.get()
+        effective_mode = self._effective_mode()
         if mode not in MODE_META or not MODE_META[mode]["supports_output"]:
             return ""
         output_dir = self.output_dir_var.get().strip()
@@ -3865,7 +4377,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             "gif_to_images", "restore_bundle", "batch_process", "video_to_images",
             "video_pipeline", "image_nine_grid", "image_batch_rename", "image_batch_suffix",
         }
-        if mode in directory_modes:
+        if mode in directory_modes or (mode == "channels" and effective_mode == "split_channels") or (mode == "video_edit" and effective_mode == "video_to_images"):
             return f"输出安全：目录型输出 · {final_path.name}"
         if final_path.parent != base_dir:
             return f"输出安全：将写入子目录 · {final_path.parent.name}"
@@ -3875,6 +4387,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
     def _estimate_output_size_text(self) -> str:
         mode = self.mode_var.get()
+        effective_mode = self._effective_mode()
         def finish(text: str) -> str:
             safety = self._output_safety_text()
             return f"{text} | {safety}" if safety else text
@@ -3896,6 +4409,24 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 frames = max(int(float(self.video_fps_var.get() or "0") * float(self.video_duration_var.get() or "0")), 1)
                 width = max(int(self.video_width_var.get() or "0"), 64)
                 estimated = frames * width * width * 0.035
+            elif mode == "gif_edit" and effective_mode == "gif_compress":
+                estimated = total_size * max(min(int(self.video_width_var.get() or "480"), 1920), 64) / 720 * max(int(self.gif_duration_var.get() or "120"), 20) / 120
+            elif mode == "gif_edit" and effective_mode in ("gif_trim", "gif_speed", "gif_reverse", "gif_resize"):
+                estimated = total_size * 0.9
+            elif mode == "gif_edit" and effective_mode == "gif_to_images":
+                estimated = total_size * 1.8
+            elif mode == "gif_edit" and effective_mode in ("gif_first_frame", "gif_extract_frame"):
+                estimated = total_size * 0.2
+            elif mode == "video_edit" and effective_mode == "video_to_gif":
+                frames = max(int(float(self.video_fps_var.get() or "0") * float(self.video_duration_var.get() or "0")), 1)
+                width = max(int(self.video_width_var.get() or "0"), 64)
+                estimated = frames * width * width * 0.035
+            elif mode == "video_edit" and effective_mode in ("video_compress", "video_mute", "video_resize", "video_mirror", "trim_video", "video_replace_audio"):
+                estimated = total_size * 0.8
+            elif mode == "video_edit" and effective_mode in ("video_to_images",):
+                estimated = total_size * 1.8
+            elif mode == "video_edit" and effective_mode in ("video_thumbnail", "extract_audio"):
+                estimated = total_size * 0.1
             elif mode in ("gif_compress",):
                 estimated = total_size * max(min(int(self.video_width_var.get() or "480"), 1920), 64) / 720 * max(int(self.gif_duration_var.get() or "120"), 20) / 120
             elif mode in ("video_compress", "video_mute"):
@@ -3909,6 +4440,8 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 estimated = total_size * 0.9
             elif mode in ("image_crop", "image_rotate", "image_mirror", "gif_first_frame", "gif_extract_frame", "video_thumbnail"):
                 estimated = total_size * 0.85
+            elif mode in ("confuse", "text_steg", "channels"):
+                estimated = total_size * (1.8 if effective_mode == "split_channels" else 1.02)
             elif mode in ("encode", "decode", "hide_text", "read_text", "phantom", "prism"):
                 estimated = total_size * 1.02
             elif mode in ("gif_to_video", "images_to_video", "trim_video", "video_resize", "video_rotate", "video_mirror"):
@@ -3948,9 +4481,11 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
     def _format_media_time(self, seconds: float) -> str:
         seconds = max(float(seconds), 0.0)
-        minutes = int(seconds // 60)
-        remain = int(seconds % 60)
-        return f"{minutes:02d}:{remain:02d}"
+        total = int(round(seconds))
+        hours = total // 3600
+        minutes = (total % 3600) // 60
+        remain = total % 60
+        return f"{hours:02d}:{minutes:02d}:{remain:02d}"
 
     def _get_primary_workbench_input_path(self) -> Path | None:
         input_text = self.input_var.get().strip()
@@ -3972,24 +4507,31 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         subtitle: str,
         image: Image.Image | None = None,
     ) -> None:
-        try:
-            box.configure(image=None)
-        except tk.TclError:
-            pass
         if image is not None:
             preview = image.copy()
-            preview.thumbnail((680, 360))
-            tk_image = ImageTk.PhotoImage(preview.copy(), master=self)
-            setattr(self, image_attr, tk_image)
+            preview.thumbnail((780, 440))
+            ctk_image = ctk.CTkImage(light_image=preview.copy(), dark_image=preview.copy(), size=preview.size)
+            setattr(self, image_attr, ctk_image)
             try:
-                box.configure(text=subtitle, image=tk_image, compound="top")
-            except tk.TclError:
-                setattr(self, image_attr, None)
+                box.configure(text=subtitle, image=ctk_image, compound="top")
+            except tk.TclError as exc:
+                self._last_preview_error = f"CTkImage: {exc}"
                 try:
-                    box.configure(text=f"{title}\n\n{subtitle}", image=None)
-                except tk.TclError:
-                    pass
+                    tk_image = ImageTk.PhotoImage(preview.copy(), master=self)
+                    setattr(self, image_attr, tk_image)
+                    box.configure(text=subtitle, image=tk_image, compound="top")
+                except tk.TclError as fallback_exc:
+                    self._last_preview_error = f"ImageTk: {fallback_exc}"
+                    setattr(self, image_attr, None)
+                    try:
+                        box.configure(text=f"{title}\n\n{subtitle}", image=None)
+                    except tk.TclError:
+                        pass
         else:
+            try:
+                box.configure(image=None)
+            except tk.TclError:
+                pass
             setattr(self, image_attr, None)
             try:
                 box.configure(text=f"{title}\n\n{subtitle}", image=None)
@@ -4067,6 +4609,50 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             ctk.CTkButton(actions, text="下", width=26, height=21, fg_color=COLOR["btn_secondary"], text_color=COLOR["text"], hover_color=COLOR["btn_secondary_hover"], command=lambda i=item_index: self._move_multi_input_item(i, 1)).grid(row=0, column=1, padx=(0, 3))
             ctk.CTkButton(actions, text="移除", width=40, height=21, fg_color=COLOR["card_danger"], text_color=COLOR["text_danger"], hover_color=COLOR["danger_border"], command=lambda i=item_index: self._remove_multi_input_item(i)).grid(row=0, column=2)
 
+    def _run_media_command(self, cmd: list[str], timeout: float = 12.0) -> tuple[int | None, str, str]:
+        """Run ffmpeg/ffprobe without letting a bad media file freeze the UI thread."""
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        proc = None
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                creationflags=creationflags,
+            )
+            stdout, stderr = proc.communicate(timeout=timeout)
+            return proc.returncode, stdout or "", stderr or ""
+        except subprocess.TimeoutExpired:
+            if proc is not None:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                try:
+                    proc.communicate(timeout=2)
+                except Exception:
+                    pass
+            return None, "", "timeout"
+        except Exception as exc:
+            return None, "", str(exc)
+
+    def _image_to_png_bytes(self, image: Image.Image | None) -> bytes | None:
+        if image is None:
+            return None
+        buffer = io.BytesIO()
+        image.convert("RGB").save(buffer, format="PNG")
+        return buffer.getvalue()
+
+    def _image_from_png_bytes(self, data: bytes | None) -> Image.Image | None:
+        if not data:
+            return None
+        with Image.open(io.BytesIO(data)) as image:
+            return image.convert("RGB").copy()
+
     def _get_ffmpeg_tools(self) -> tuple[str | None, str | None]:
         try:
             from confuse_image import imageio_ffmpeg
@@ -4084,7 +4670,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         ffmpeg, ffprobe = self._get_ffmpeg_tools()
         try:
             if ffprobe and Path(ffprobe).exists():
-                result = subprocess.run(
+                code, stdout, _stderr = self._run_media_command(
                     [
                         ffprobe,
                         "-v",
@@ -4092,33 +4678,36 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                         "-select_streams",
                         "v:0",
                         "-show_entries",
-                        "stream=width,height,duration:format=duration",
+                        "stream=width,height,duration,avg_frame_rate,r_frame_rate:format=duration",
                         "-of",
                         "json",
                         str(path),
                     ],
-                    capture_output=True,
-                    text=True,
                     timeout=12,
                 )
-                payload = json.loads(result.stdout or "{}")
+                payload = json.loads(stdout or "{}") if code == 0 else {}
                 stream = (payload.get("streams") or [{}])[0]
                 duration = self._safe_float(str(stream.get("duration") or payload.get("format", {}).get("duration") or 0.0))
                 if duration > 0 or stream.get("width") or stream.get("height"):
+                    fps_raw = str(stream.get("avg_frame_rate") or stream.get("r_frame_rate") or "0/1")
+                    fps = 0.0
+                    if "/" in fps_raw:
+                        num, den = fps_raw.split("/", 1)
+                        fps = self._safe_float(num, 0.0) / max(self._safe_float(den, 1.0), 0.0001)
+                    else:
+                        fps = self._safe_float(fps_raw, 0.0)
                     return {
                         "duration": duration,
                         "width": int(stream.get("width") or 0),
                         "height": int(stream.get("height") or 0),
+                        "fps": fps,
                     }
             if not ffmpeg:
                 return {"duration": 0.0, "width": 0, "height": 0}
-            probe = subprocess.run(
-                [ffmpeg, "-i", str(path)],
-                capture_output=True,
-                text=True,
-                timeout=12,
+            _code, _stdout, stderr = self._run_media_command(
+                [ffmpeg, "-nostdin", "-hide_banner", "-i", str(path)],
+                timeout=10,
             )
-            stderr = probe.stderr or ""
             duration_match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", stderr)
             size_match = re.search(r"(\d{2,5})x(\d{2,5})", stderr)
             duration = 0.0
@@ -4132,9 +4721,11 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             if size_match:
                 width = int(size_match.group(1))
                 height = int(size_match.group(2))
-            return {"duration": duration, "width": width, "height": height}
+            fps_match = re.search(r"(\d+(?:\.\d+)?)\s*fps", stderr)
+            fps = self._safe_float(fps_match.group(1), 0.0) if fps_match else 0.0
+            return {"duration": duration, "width": width, "height": height, "fps": fps}
         except Exception:
-            return {"duration": 0.0, "width": 0, "height": 0}
+            return {"duration": 0.0, "width": 0, "height": 0, "fps": 0.0}
 
     def _probe_media_duration(self, path: Path) -> float:
         _, ffprobe = self._get_ffmpeg_tools()
@@ -4339,27 +4930,35 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         try:
             with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as temp_file:
                 temp_path = Path(temp_file.name)
-            subprocess.run(
+            code, _stdout, _stderr = self._run_media_command(
                 [
                     ffmpeg,
+                    "-nostdin",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
                     "-y",
                     "-ss",
                     f"{max(time_sec, 0.0):.3f}",
                     "-i",
                     str(path),
+                    "-map",
+                    "0:v:0",
                     "-frames:v",
                     "1",
                     "-vf",
-                    "scale=960:-1:force_original_aspect_ratio=decrease",
+                    "scale=960:-2:force_original_aspect_ratio=decrease",
+                    "-q:v",
+                    "3",
+                    "-update",
+                    "1",
                     str(temp_path),
                 ],
-                capture_output=True,
-                text=True,
-                timeout=20,
+                timeout=8,
             )
-            if temp_path.exists() and temp_path.stat().st_size > 0:
-                image = Image.open(temp_path).convert("RGB")
-                return image.copy()
+            if code == 0 and temp_path.exists() and temp_path.stat().st_size > 0:
+                with Image.open(temp_path) as image:
+                    return image.convert("RGB").copy()
         except Exception:
             return None
         finally:
@@ -4370,23 +4969,111 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                     pass
         return None
 
-    def _load_video_workbench_media(self, path: Path) -> None:
+    def _start_video_workbench_load(self, path: Path) -> None:
+        self._video_load_job_id += 1
+        job_id = self._video_load_job_id
         self._video_media_path = path
+        self._video_duration_seconds = 0.0
+        self._video_current_seconds = 0.0
+        self._video_source_width = 0
+        self._video_source_height = 0
+        self._video_source_fps = 25.0
+        self.video_playhead_var.set("读取中 / 读取中")
+        self.video_exact_time_var.set("正在读取视频信息...")
+        self.video_timeline_scale_var.set("正在加载")
+        self.status_var.set("正在后台读取视频，不会阻塞界面...")
+        self._clear_strip_frame(self.video_strip_frame, "_video_strip_images")
+        self._set_workbench_preview_box(
+            self.video_preview_box,
+            "_video_workbench_preview_image",
+            MODE_META[self.mode_var.get()]["label"],
+            f"{path.name}\n正在后台读取视频元数据和首帧...",
+        )
+        threading.Thread(target=self._load_video_workbench_media_worker, args=(job_id, path), daemon=True).start()
+
+    def _load_video_workbench_media_worker(self, job_id: int, path: Path) -> None:
         meta = self._probe_video_metadata(path)
+        duration = max(float(meta.get("duration", 0.0)), 0.0)
+        preview_time = 1.0 if duration <= 0 else min(max(duration * 0.01, 1.0), 10.0)
+        image = self._extract_video_frame_image(path, preview_time)
+        self._video_ui_queue.put(("load", job_id, path, meta, preview_time, self._image_to_png_bytes(image)))
+
+    def _apply_video_source_defaults(self) -> None:
+        source_fps = int(round(self._video_source_fps)) if self._video_source_fps > 0 else 24
+        source_width = self._video_source_width if self._video_source_width > 0 else 720
+        current_fps = self.video_fps_var.get().strip()
+        current_width = self.video_width_var.get().strip()
+        if current_fps in ("", "10", "24"):
+            self.video_fps_var.set(str(max(1, min(source_fps, 60))))
+        if current_width in ("", "480", "720"):
+            self.video_width_var.set(str(source_width))
+        if self.video_height_var.get().strip() in ("", "0") and self._video_source_height > 0:
+            self.video_height_var.set(str(self._video_source_height))
+
+    def _poll_video_ui_queue(self) -> None:
+        try:
+            while True:
+                item = self._video_ui_queue.get_nowait()
+                kind = item[0]
+                if kind == "load":
+                    _kind, job_id, path, meta, preview_time, image_data = item
+                    image = self._image_from_png_bytes(image_data)
+                    self._finish_video_workbench_load(job_id, path, meta, preview_time, image)
+                elif kind == "frame":
+                    _kind, job_id, path, seconds, image_data = item
+                    image = self._image_from_png_bytes(image_data)
+                    self._finish_video_frame_render(job_id, path, seconds, image)
+                elif kind == "strip":
+                    _kind, job_id, path, items = item
+                    self._finish_video_strip_thumbnails(job_id, path, items)
+        except queue.Empty:
+            pass
+        try:
+            self.after(100, self._poll_video_ui_queue)
+        except tk.TclError:
+            pass
+
+    def _finish_video_workbench_load(self, job_id: int, path: Path, meta: dict, preview_time: float, image: Image.Image | None) -> None:
+        if job_id != self._video_load_job_id or path != self._video_media_path:
+            return
         self._video_duration_seconds = max(float(meta.get("duration", 0.0)), 0.0)
         self._video_source_width = int(meta.get("width", 0) or 0)
         self._video_source_height = int(meta.get("height", 0) or 0)
+        self._video_source_fps = max(float(meta.get("fps", 0.0) or 0.0), 1.0)
         if self._video_duration_seconds > 0:
+            try:
+                steps = int(min(max(self._video_duration_seconds * min(self._video_source_fps, 30.0), 10000), 120000))
+                self.video_seek_slider.configure(number_of_steps=steps)
+                self.video_trim_start_slider.configure(number_of_steps=steps)
+                self.video_trim_end_slider.configure(number_of_steps=steps)
+            except Exception:
+                pass
             start = min(self._safe_float(self.video_start_var.get(), 0.0), max(self._video_duration_seconds - 0.1, 0.0))
             self.video_start_var.set(f"{start:.2f}".rstrip("0").rstrip("."))
             if self._safe_float(self.video_duration_var.get(), 0.0) <= 0:
                 remain = max(self._video_duration_seconds - start, 0.1)
-                self.video_duration_var.set(f"{min(remain, 3.0):.2f}".rstrip("0").rstrip("."))
-            self._jump_video_to_time(start, render=True)
-            self._rebuild_video_strip()
+                self.video_duration_var.set(f"{min(remain, 10.0):.2f}".rstrip("0").rstrip("."))
+            self._apply_video_source_defaults()
+            self._jump_video_to_time(preview_time, render=False)
+            subtitle = f"{path.name} · 当前定位 {preview_time:.2f}s"
+            if image is None:
+                subtitle += "\n首帧渲染超时或失败：界面已可操作，可点“渲染当前帧”重试。"
+            self._set_workbench_preview_box(self.video_preview_box, "_video_workbench_preview_image", MODE_META[self.mode_var.get()]["label"], subtitle, image)
+            self.status_var.set("视频已导入")
+            if self.mode_var.get() in VIDEO_WORKBENCH_MODES:
+                self._video_timeline_expanded = True
+                self.video_timeline_card.grid()
+                if hasattr(self, "video_timeline_toggle_button"):
+                    self.video_timeline_toggle_button.configure(text="收起时间轴 / 回到快速操作")
+                self._rebuild_video_strip()
         else:
             self._clear_strip_frame(self.video_strip_frame, "_video_strip_images")
-            self._set_workbench_preview_box(self.video_preview_box, "_video_workbench_preview_image", MODE_META[self.mode_var.get()]["label"], path.name)
+            subtitle = f"{path.name}\n未读取到视频时长。可能是编码不受支持、文件被占用，或 ffmpeg 探测超时。"
+            if image is not None:
+                subtitle = f"{path.name} · 已读取到画面，但时长探测失败"
+            self._set_workbench_preview_box(self.video_preview_box, "_video_workbench_preview_image", MODE_META[self.mode_var.get()]["label"], subtitle, image)
+            self.status_var.set("视频导入完成，但元数据不完整")
+        self._refresh_special_workbench_state()
 
     def _get_gif_frame_image(self, path: Path, frame_index: int) -> Image.Image | None:
         try:
@@ -4426,42 +5113,161 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self._rebuild_gif_strip()
 
     def _rebuild_video_strip(self) -> None:
+        self._video_strip_zoom_after_id = None
         self._clear_strip_frame(self.video_strip_frame, "_video_strip_images")
         if not self._video_media_path or self._video_duration_seconds <= 0:
+            self.video_strip_status_var.set("胶片条：请先导入视频")
             return
-        images: list[ctk.CTkImage] = []
-        for index in range(5):
-            ratio = index / 4
-            time_sec = self._video_duration_seconds * ratio
-            image = self._extract_video_frame_image(self._video_media_path, time_sec)
-            if image is not None:
-                thumb = image.copy()
-                thumb.thumbnail((110, 62))
-                ctk_image = ctk.CTkImage(light_image=thumb.copy(), dark_image=thumb.copy(), size=thumb.size)
-                images.append(ctk_image)
-                button = ctk.CTkButton(
-                    self.video_strip_frame,
-                    text=self._format_media_time(time_sec),
-                    image=ctk_image,
-                    compound="top",
-                    height=86,
-                    fg_color=COLOR["card_alt"],
-                    text_color=COLOR["text"],
-                    hover_color=COLOR["btn_secondary_hover"],
-                    command=lambda t=time_sec: self._jump_video_to_time(t, render=True),
-                )
-            else:
-                button = ctk.CTkButton(
-                    self.video_strip_frame,
-                    text=self._format_media_time(time_sec),
-                    height=86,
-                    fg_color=COLOR["card_alt"],
-                    text_color=COLOR["text"],
-                    hover_color=COLOR["btn_secondary_hover"],
-                    command=lambda t=time_sec: self._jump_video_to_time(t, render=True),
-                )
-            button.grid(row=0, column=index, sticky="ew", padx=(0 if index == 0 else 3, 0 if index == 4 else 3))
-        self._video_strip_images = images
+        try:
+            interval = float(self.video_strip_interval_var.get() or "30")
+        except ValueError:
+            interval = 0.0
+        try:
+            max_frames = int(float(self.video_strip_max_var.get() or "18"))
+        except ValueError:
+            max_frames = 18
+        max_frames = max(3, min(max_frames, 160))
+        auto_interval = interval <= 0
+        if auto_interval:
+            interval = self._video_duration_seconds / max(max_frames - 1, 1)
+            self.video_strip_interval_var.set("0")
+        else:
+            min_interval = 1.0 / max(self._video_source_fps, 24.0)
+            interval = max(interval, min_interval)
+            self.video_strip_interval_var.set(f"{interval:.2f}".rstrip("0").rstrip("."))
+        self.video_strip_max_var.set(str(max_frames))
+
+        times = []
+        safe_duration = max(self._video_duration_seconds - 1.0, 0.0)
+        if auto_interval:
+            times = [safe_duration * (i / max(max_frames - 1, 1)) for i in range(max_frames)]
+        else:
+            window = interval * max(max_frames - 1, 1)
+            start_time = max(0.0, min(self._video_current_seconds - window / 2, safe_duration))
+            if start_time + window > safe_duration:
+                start_time = max(0.0, safe_duration - window)
+            t = start_time
+            while t <= safe_duration + 0.001 and len(times) < max_frames:
+                times.append(min(t, safe_duration))
+                t += interval
+        if len(times) < min(max_frames, 6) and self._video_duration_seconds > 0:
+            sample_count = min(max_frames, 6)
+            times = [self._video_duration_seconds * (i / max(sample_count - 1, 1)) for i in range(sample_count)]
+        self._video_strip_job_id += 1
+        density = "全片均匀" if auto_interval else f"每 {interval:.3f}s 一帧"
+        self.video_strip_status_var.set(f"时间轴：{density}，{len(times)} 格；Ctrl+滚轮缩放，后台补缩略图")
+        self._video_strip_images = []
+        self._video_strip_buttons = {}
+        self._video_strip_loaded_count = 0
+        for index, time_sec in enumerate(times):
+            marker = self._video_strip_marker_text(time_sec, interval, auto_interval)
+            is_current = abs(time_sec - self._video_current_seconds) <= max(interval / 2, 0.05)
+            button = ctk.CTkButton(
+                self.video_strip_frame,
+                text=marker,
+                height=92,
+                width=112,
+                fg_color=COLOR["card_highlight"] if is_current else COLOR["card_alt"],
+                text_color=COLOR["text"],
+                hover_color=COLOR["btn_secondary_hover"],
+                border_width=1,
+                border_color=COLOR["border"],
+                font=(*FONT, 10),
+                command=lambda t=time_sec: self._jump_video_to_time(t, render=True),
+            )
+            button.bind("<MouseWheel>", self._on_video_strip_mousewheel)
+            button.grid(row=0, column=index, sticky="ew", padx=2, pady=3)
+            self.video_strip_frame.grid_columnconfigure(index, weight=0)
+            self._video_strip_buttons[index] = button
+        thumbnail_limit = min(len(times), 24)
+        if thumbnail_limit > 0:
+            load_items = list(enumerate(times[:thumbnail_limit]))
+            threading.Thread(target=self._video_strip_worker, args=(self._video_strip_job_id, self._video_media_path, load_items), daemon=True).start()
+
+    def _video_strip_marker_text(self, time_sec: float, interval: float, auto_interval: bool) -> str:
+        if auto_interval:
+            return f"{self._format_media_time(time_sec)}\n概览"
+        fps = max(self._video_source_fps, 1.0)
+        frame_no = int(round(time_sec * fps))
+        if interval <= 1.0:
+            return f"{self._format_media_time(time_sec)}\n#{frame_no}"
+        return f"{self._format_media_time(time_sec)}\n+{interval:g}s"
+
+    def _video_zoom_levels(self) -> list[tuple[str, float]]:
+        duration = max(self._video_duration_seconds, 1.0)
+        return [
+            ("四分之一片长", duration / 4),
+            ("全片概览", 0.0),
+            ("每 60 秒", 60.0),
+            ("每 30 秒", 30.0),
+            ("每 10 秒", 10.0),
+            ("每 5 秒", 5.0),
+            ("每 1 秒", 1.0),
+            ("每 0.5 秒", 0.5),
+            ("每秒 6 帧", 1 / 6),
+            ("每秒 12 帧", 1 / 12),
+            ("每秒 24 帧", 1 / 24),
+        ]
+
+    def _on_video_strip_mousewheel(self, event: tk.Event) -> str:
+        if self._video_duration_seconds <= 0:
+            return ""
+        if not (getattr(event, "state", 0) & 0x0004):
+            return ""
+        levels = self._video_zoom_levels()
+        delta = 1 if getattr(event, "delta", 0) > 0 else -1
+        self._video_strip_zoom_index = max(0, min(len(levels) - 1, self._video_strip_zoom_index + delta))
+        label, interval = levels[self._video_strip_zoom_index]
+        self.video_strip_interval_var.set("0" if interval <= 0 else f"{interval:.4f}".rstrip("0").rstrip("."))
+        if interval <= 1 / 12:
+            self.video_strip_max_var.set("96")
+        elif interval <= 1 / 6:
+            self.video_strip_max_var.set("72")
+        elif interval <= 1:
+            self.video_strip_max_var.set("60")
+        elif interval <= 10:
+            self.video_strip_max_var.set("36")
+        else:
+            self.video_strip_max_var.set("18")
+        self.video_strip_status_var.set(f"缩放：{label}")
+        if self._video_strip_zoom_after_id is not None:
+            try:
+                self.after_cancel(self._video_strip_zoom_after_id)
+            except Exception:
+                pass
+        self._video_strip_zoom_after_id = self.after(120, self._rebuild_video_strip)
+        return "break"
+
+    def _video_strip_worker(self, job_id: int, path: Path, indexed_times: list[tuple[int, float]]) -> None:
+        for index, time_sec in indexed_times:
+            image = self._extract_video_frame_image(path, time_sec)
+            self._video_ui_queue.put(("strip", job_id, path, [(index, time_sec, self._image_to_png_bytes(image))]))
+
+    def _finish_video_strip_thumbnails(self, job_id: int, path: Path, items: list[tuple[int, float, bytes | None]]) -> None:
+        if job_id != self._video_strip_job_id or path != self._video_media_path:
+            return
+        success = 0
+        for index, time_sec, image_data in items:
+            image = self._image_from_png_bytes(image_data)
+            button = self._video_strip_buttons.get(index)
+            if image is None or button is None:
+                continue
+            thumb = image.copy()
+            thumb.thumbnail((132, 74))
+            ctk_image = ctk.CTkImage(light_image=thumb.copy(), dark_image=thumb.copy(), size=thumb.size)
+            self._video_strip_images.append(ctk_image)
+            button.configure(
+                text=self._format_media_time(time_sec),
+                image=ctk_image,
+                compound="top",
+                height=108,
+                fg_color=COLOR["card_alt"],
+                text_color=COLOR["text"],
+            )
+            success += 1
+        self._video_strip_loaded_count += success
+        total = len(self._video_strip_buttons)
+        self.video_strip_status_var.set(f"时间轴：已补 {self._video_strip_loaded_count}/{min(total, 24)} 张缩略图；Ctrl+滚轮缩放")
 
     def _rebuild_gif_strip(self) -> None:
         self._clear_strip_frame(self.gif_strip_frame, "_gif_strip_images")
@@ -4519,9 +5325,32 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.video_seek_slider.set((current / self._video_duration_seconds) * 100.0)
         self._video_slider_syncing = False
         if render and self._video_media_path:
-            image = self._extract_video_frame_image(self._video_media_path, current)
-            subtitle = f"{self._video_media_path.name} · 当前定位 {current:.2f}s"
-            self._set_workbench_preview_box(self.video_preview_box, "_video_workbench_preview_image", MODE_META[self.mode_var.get()]["label"], subtitle, image)
+            self._start_video_frame_render(self._video_media_path, current)
+
+    def _start_video_frame_render(self, path: Path, seconds: float) -> None:
+        self._video_frame_job_id += 1
+        job_id = self._video_frame_job_id
+        self.status_var.set(f"正在渲染 {seconds:.2f}s 当前帧...")
+        try:
+            self.video_preview_box.configure(text=f"{path.name} · 当前定位 {seconds:.2f}s\n正在后台渲染当前帧...", compound="top")
+        except tk.TclError:
+            pass
+        threading.Thread(target=self._video_frame_render_worker, args=(job_id, path, seconds), daemon=True).start()
+
+    def _video_frame_render_worker(self, job_id: int, path: Path, seconds: float) -> None:
+        image = self._extract_video_frame_image(path, seconds)
+        self._video_ui_queue.put(("frame", job_id, path, seconds, self._image_to_png_bytes(image)))
+
+    def _finish_video_frame_render(self, job_id: int, path: Path, seconds: float, image: Image.Image | None) -> None:
+        if job_id != self._video_frame_job_id or path != self._video_media_path:
+            return
+        subtitle = f"{path.name} · 当前定位 {seconds:.2f}s"
+        if image is None:
+            subtitle += "\n当前帧渲染失败或超时：请换一个时间点，或检查该视频编码。"
+            self.status_var.set("当前帧渲染失败")
+        else:
+            self.status_var.set(f"已渲染 {seconds:.2f}s 当前帧")
+        self._set_workbench_preview_box(self.video_preview_box, "_video_workbench_preview_image", MODE_META[self.mode_var.get()]["label"], subtitle, image)
 
     def _jump_gif_to_frame(self, frame_index: int, render: bool = False) -> None:
         if self._gif_total_frames <= 0:
@@ -4855,11 +5684,37 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self._refresh_special_workbench_state()
 
     def _refresh_special_workbench_state(self) -> None:
-        mode = self.mode_var.get()
+        selected_mode = self.mode_var.get()
+        mode = self._effective_mode()
         input_path = self._get_primary_workbench_input_path()
         self._sync_queue_control_visibility()
         if mode in VIDEO_WORKBENCH_MODES:
-            self.video_fps_label.configure(text="每图停留(秒)" if mode == "images_to_video" else "FPS")
+            if hasattr(self, "video_edit_action_frame"):
+                if selected_mode == "video_edit":
+                    if self.video_edit_action_var.get() not in VIDEO_EDIT_ACTIONS:
+                        self.video_edit_action_var.set(VIDEO_EDIT_ACTIONS[0])
+                    self.video_edit_action_menu.configure(values=VIDEO_EDIT_ACTIONS)
+                    self.video_edit_action_frame.grid()
+                else:
+                    self.video_edit_action_frame.grid_remove()
+            if mode == "video_uniform_split":
+                self.video_range_start_label.configure(text="")
+                self.video_range_start_entry.configure(state="disabled")
+                self.video_range_duration_label.configure(text="份数")
+            elif mode == "images_to_video":
+                self.video_range_start_label.configure(text="起点")
+                self.video_range_start_entry.configure(state="normal")
+                self.video_range_duration_label.configure(text="每图秒数")
+            else:
+                self.video_range_start_label.configure(text="起点")
+                self.video_range_start_entry.configure(state="normal")
+                self.video_range_duration_label.configure(text="时长")
+            if mode == "images_to_video":
+                self.video_fps_label.configure(text="每图停留")
+            elif mode == "video_uniform_split":
+                self.video_fps_label.configure(text="导出帧率")
+            else:
+                self.video_fps_label.configure(text="帧率")
             self._sync_video_trim_controls()
             if mode == "images_to_video":
                 self._video_media_path = None
@@ -4871,7 +5726,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 sequence_image, sequence_note = self._make_image_sequence_contact_sheet()
                 self._set_workbench_preview_box(self.video_preview_box, "_video_workbench_preview_image", "图片序列预览", sequence_note, sequence_image)
             elif input_path and input_path != self._video_media_path:
-                self._load_video_workbench_media(input_path)
+                self._start_video_workbench_load(input_path)
             elif not input_path:
                 self._video_media_path = None
                 self._video_duration_seconds = 0.0
@@ -4884,6 +5739,8 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             width_text = self.video_width_var.get().strip() or "-"
             duration_text = self.video_duration_var.get().strip() or "0"
             start_text = self.video_start_var.get().strip() or "0"
+            if mode != "video_uniform_split":
+                self._video_uniform_split_initialized = False
             if mode == "video_to_gif":
                 self.video_mode_hint_var.set("视频转 GIF：先卡时间段，再决定帧率和宽度，避免导出太大。")
                 self.video_preset_a.configure(text="平滑 GIF", command=lambda: self._apply_video_preset("smooth"))
@@ -4894,7 +5751,18 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 self.video_preset_a.configure(text="前3秒", command=lambda: (self.video_start_var.set("0"), self.video_duration_var.set("3"), self._sync_video_preview_from_entries()))
                 self.video_preset_b.configure(text="中间5秒", command=lambda: self._apply_video_middle_clip())
                 self.video_preset_c.configure(text="整段保留", command=self._apply_video_full_range)
+            elif mode == "video_uniform_split":
+                self.video_mode_hint_var.set("视频均匀切段：把整段视频平均切成 N 份；下方“时长”输入框在此模式表示份数，例如 20。")
+                if not getattr(self, "_video_uniform_split_initialized", False) and (
+                    self.video_duration_var.get().strip() in ("", "3", "3.0") or self._safe_float(self.video_duration_var.get(), 0.0) < 2
+                ):
+                    self.video_duration_var.set("20")
+                self._video_uniform_split_initialized = True
+                self.video_preset_a.configure(text="切10份", command=lambda: (self.video_duration_var.set("10"), self._refresh_special_workbench_state()))
+                self.video_preset_b.configure(text="切20份", command=lambda: (self.video_duration_var.set("20"), self._refresh_special_workbench_state()))
+                self.video_preset_c.configure(text="切30份", command=lambda: (self.video_duration_var.set("30"), self._refresh_special_workbench_state()))
             elif mode == "video_thumbnail":
+                self._video_uniform_split_initialized = False
                 self.video_mode_hint_var.set("视频截图：先定位关键画面，再管理点位列表；多点截图会按点位批量命名。")
                 self.video_preset_a.configure(text="加入当前点", command=self._add_video_thumbnail_point)
                 self.video_preset_b.configure(text="三点封面", command=self._apply_video_thumbnail_triplet)
@@ -4926,9 +5794,9 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 self.video_preset_c.configure(text="标准720P", command=lambda: (self.video_width_var.set("1280"), self._refresh_special_workbench_state()))
             elif mode == "video_compress":
                 self.video_mode_hint_var.set("视频压缩：核心是分辨率、帧率和体积取舍；宽度越小、FPS 越低，体积越小但细节越少。")
-                self.video_preset_a.configure(text="保清晰", command=lambda: (self.video_fps_var.set("30"), self.video_width_var.set("1080"), self._sync_video_preview_from_entries()))
-                self.video_preset_b.configure(text="均衡720P", command=lambda: (self.video_fps_var.set("24"), self.video_width_var.set("720"), self._sync_video_preview_from_entries()))
-                self.video_preset_c.configure(text="小体积", command=lambda: (self.video_fps_var.set("15"), self.video_width_var.set("480"), self._sync_video_preview_from_entries()))
+                self.video_preset_a.configure(text="清晰720P", command=lambda: (self.video_fps_var.set("24"), self.video_width_var.set("1280"), self._sync_video_preview_from_entries()))
+                self.video_preset_b.configure(text="小体积480P", command=lambda: (self.video_fps_var.set("18"), self.video_width_var.set("854"), self._sync_video_preview_from_entries()))
+                self.video_preset_c.configure(text="极小360P", command=lambda: (self.video_fps_var.set("15"), self.video_width_var.set("640"), self._sync_video_preview_from_entries()))
             elif mode == "video_mute":
                 self.video_mode_hint_var.set("视频静音：只移除音轨并保留画面，适合去掉背景声或隐私声音。")
                 self.video_preset_a.configure(text="保留画质", command=lambda: (self.video_fps_var.set("24"), self.video_width_var.set("0"), self._sync_video_preview_from_entries()))
@@ -4976,7 +5844,14 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 self.video_range_var.set(f"图片序列：{image_count} 张 · 每张约 {1 / fps:.2f}s · 宽度 {width_text}")
             else:
                 self.video_playhead_var.set(f"{self._format_media_time(self._video_current_seconds if input_path else self._safe_float(start_text, 0.0))} / {self._format_media_time(self._video_duration_seconds)}")
-                self.video_range_var.set(f"截取区间：起点 {start_text}s，时长 {duration_text}s，原视频 {self._video_duration_seconds:.2f}s")
+                if mode == "video_uniform_split":
+                    self.video_range_var.set(f"均匀切段：切成 {duration_text} 份 · 原视频 {self._format_media_time(self._video_duration_seconds)}")
+                else:
+                    self.video_range_var.set(
+                        f"截取区间：起点 {self._format_media_time(self._safe_float(start_text, 0.0))}，"
+                        f"时长 {self._format_media_time(self._safe_float(duration_text, 0.0))}，"
+                        f"原视频 {self._format_media_time(self._video_duration_seconds)}"
+                    )
             self.video_output_plan_var.set(self._video_output_plan_text(mode))
             self.video_workbench_run_button.configure(text=MODE_META[mode].get("action_text", "开始处理"))
             if mode == "video_thumbnail":
@@ -5002,6 +5877,14 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 self._rebuild_video_thumbnail_points()
                 self._set_workbench_preview_box(self.video_preview_box, "_video_workbench_preview_image", MODE_META[mode]["label"], "导入视频后，可直接点缩略图或拖动时间轴选画面")
         elif mode in GIF_WORKBENCH_MODES:
+            if hasattr(self, "gif_edit_action_frame"):
+                if selected_mode == "gif_edit":
+                    if self.batch_action_var.get() not in GIF_EDIT_ACTIONS:
+                        self.batch_action_var.set(GIF_EDIT_ACTIONS[0])
+                    self.gif_edit_action_menu.configure(values=GIF_EDIT_ACTIONS)
+                    self.gif_edit_action_frame.grid()
+                else:
+                    self.gif_edit_action_frame.grid_remove()
             if input_path and input_path != self._gif_media_path:
                 self._load_gif_workbench_media(input_path)
             elif not input_path:
@@ -5018,18 +5901,35 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             else:
                 duration_text = self.gif_duration_var.get().strip() or "-"
             loop_text = self.gif_loop_var.get().strip() or "-"
+            if mode != "gif_uniform_split":
+                self._gif_uniform_split_initialized = False
             if mode == "gif_extract_frame":
                 self.gif_mode_hint_var.set("抽帧模式：可单帧导出，也可把多个帧加入点位列表后批量导出。")
                 self.gif_preset_a.configure(text="加入当前帧", command=self._add_gif_extract_frame_point)
                 self.gif_preset_b.configure(text="三帧点位", command=self._apply_gif_extract_triplet)
                 self.gif_preset_c.configure(text="清空点位", command=self._clear_gif_extract_frame_points)
             elif mode == "gif_trim":
+                self.gif_primary_label.configure(text="帧间隔")
+                self.gif_secondary_label.configure(text="循环")
                 self.gif_mode_hint_var.set("GIF 裁剪：拖动时间轴双手柄精确选段，刻度是每一帧；起点/终点也可手填。")
                 self.gif_preset_a.configure(text="前半段", command=lambda: self._apply_gif_half_clip("front"))
                 self.gif_preset_b.configure(text="后半段", command=lambda: self._apply_gif_half_clip("back"))
                 self.gif_preset_c.configure(text="整段保留", command=self._apply_gif_full_range)
                 self._sync_gif_trim_controls()
+            elif mode == "gif_uniform_split":
+                self.gif_primary_label.configure(text="份数")
+                self.gif_secondary_label.configure(text="循环")
+                self.gif_mode_hint_var.set("GIF 均匀切段：把 GIF 平均切成 N 份；左侧输入框在此模式表示份数，例如 10。")
+                if not getattr(self, "_gif_uniform_split_initialized", False) and (
+                    self.gif_duration_var.get().strip() in ("", "120", "250") or self._safe_int(self.gif_duration_var.get(), 0) < 2
+                ):
+                    self.gif_duration_var.set("10")
+                self._gif_uniform_split_initialized = True
+                self.gif_preset_a.configure(text="切5份", command=lambda: (self.gif_duration_var.set("5"), self._refresh_special_workbench_state()))
+                self.gif_preset_b.configure(text="切10份", command=lambda: (self.gif_duration_var.set("10"), self._refresh_special_workbench_state()))
+                self.gif_preset_c.configure(text="切20份", command=lambda: (self.gif_duration_var.set("20"), self._refresh_special_workbench_state()))
             elif mode == "gif_speed":
+                self._gif_uniform_split_initialized = False
                 self.gif_mode_hint_var.set("GIF 调速：拖动倍率滑杆实时看原/新时长对比；倍率<1 更快、>1 更慢，原始每帧节奏会被保留。")
                 self.gif_preset_a.configure(text="0.5×（快2倍）", command=lambda: self._apply_gif_speed_factor(0.5))
                 self.gif_preset_b.configure(text="1×（原速）", command=lambda: self._apply_gif_speed_factor(1.0))
@@ -5070,15 +5970,28 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 self.gif_preset_b.configure(text="标准轮播", command=lambda: (self.gif_duration_var.set("250"), self._refresh_special_workbench_state()))
                 self.gif_preset_c.configure(text="快速动效", command=lambda: (self.gif_duration_var.set("120"), self._refresh_special_workbench_state()))
             else:
+                self.gif_primary_label.configure(text="帧间隔")
+                self.gif_secondary_label.configure(text="循环")
                 self.gif_mode_hint_var.set("当前模式已支持逐帧定位，可精确到某一帧或某一段。")
                 self.gif_preset_a.configure(text="慢速预设", command=lambda: self._apply_gif_preset("slow"))
                 self.gif_preset_b.configure(text="标准预设", command=lambda: self._apply_gif_preset("normal"))
                 self.gif_preset_c.configure(text="快速预设", command=lambda: self._apply_gif_preset("fast"))
+            if mode == "gif_uniform_split":
+                parts = max(2, self._safe_int(self.gif_duration_var.get(), 10))
+                each = self._gif_total_duration_seconds / parts if parts else 0.0
+                export_line = f"均匀切 {parts} 份 / 每段约 {self._format_media_time(each)} / 循环 {loop_text}"
+                self.gif_range_var.set(f"均匀切段：切成 {parts} 份 · 原 GIF {self._format_media_time(self._gif_total_duration_seconds)}")
+            else:
+                export_line = f"帧间隔 {duration_text}ms / 循环 {loop_text} / 预估 {self.output_estimate_var.get()}"
+                self.gif_range_var.set(
+                    f"帧区间：总时长 {self._format_media_time(self._gif_total_duration_seconds)} | "
+                    f"裁剪起点 {self._format_media_time(self._safe_float(self.video_start_var.get(), 0.0))} | "
+                    f"裁剪时长 {self._format_media_time(self._safe_float(self.video_duration_var.get(), 0.0))}"
+                )
             self.gif_summary_var.set(
-                f"当前模式：{MODE_META[mode]['label']}\n输入：{input_path.name if input_path else '未选择 GIF'}\n导出：帧间隔 {duration_text}ms / 循环 {loop_text} / 预估 {self.output_estimate_var.get()}"
+                f"当前模式：{MODE_META[mode]['label']}\n输入：{input_path.name if input_path else '未选择 GIF'}\n导出：{export_line}"
                 + (f"\n{self._queue_summary_text()}" if mode in ("images_to_gif", "gif_merge") and self._multi_input_paths else "")
             )
-            self.gif_range_var.set(f"帧区间：总时长 {self._gif_total_duration_seconds:.1f}s | 裁剪起点 {self.video_start_var.get().strip() or '0'}s | 裁剪时长 {self.video_duration_var.get().strip() or '0'}s")
             start_sec = self._safe_float(self.video_start_var.get(), 0.0)
             end_sec = min(start_sec + self._safe_float(self.video_duration_var.get(), 0.0), self._gif_total_duration_seconds)
             kept_frames = 0
@@ -5093,7 +6006,10 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             if self._gif_media_path:
                 self._rebuild_gif_strip()
             self.gif_workbench_run_button.configure(text=MODE_META[mode].get("action_text", "开始处理"))
-            self.gif_primary_label.configure(text="帧序号" if mode == "gif_extract_frame" else "帧间隔")
+            if mode == "gif_extract_frame":
+                self.gif_primary_label.configure(text="帧序号")
+            elif mode != "gif_uniform_split":
+                self.gif_primary_label.configure(text="帧间隔")
             self.gif_secondary_label.configure(text="循环")
             self.gif_pick_frame_button.configure(
                 text="加入当前帧" if mode == "gif_extract_frame" else "把当前帧写入",
@@ -5145,7 +6061,22 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             return
         if self._video_duration_seconds > 0:
             current = self._video_duration_seconds * (float(value) / 100.0)
-            self._jump_video_to_time(current, render=True)
+            self._jump_video_to_time(current, render=False)
+            if self._video_seek_after_id is not None:
+                try:
+                    self.after_cancel(self._video_seek_after_id)
+                except Exception:
+                    pass
+            self._video_seek_after_id = self.after(180, self._render_current_video_frame)
+
+    def _render_current_video_frame(self) -> None:
+        self._video_seek_after_id = None
+        if self._video_duration_seconds > 0:
+            self._jump_video_to_time(self._video_current_seconds, render=True)
+
+    def _nudge_video_frame(self, delta_frames: int) -> None:
+        fps = max(float(self._video_source_fps or 25.0), 1.0)
+        self._nudge_video_time(delta_frames / fps)
 
     def _on_gif_seek_slider(self, value: float) -> None:
         if self._gif_slider_syncing:
@@ -5596,11 +6527,11 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 expanded = group_name in self._expanded_groups
                 self._group_labels[group_name].grid()
                 self._set_group_label_state(group_name, expanded)
-                for btn in self._group_buttons[group_name]:
+                for mode in self._mode_groups[group_name]:
                     if expanded:
-                        btn.grid()
+                        self._show_sidebar_button(mode)
                     else:
-                        btn.grid_remove()
+                        self._hide_sidebar_button(mode)
             return
 
         # 搜索模式：展开所有匹配的，隐藏不匹配的
@@ -5611,10 +6542,10 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 label = MODE_META[mode]["label"].lower()
                 title = MODE_META[mode].get("title", "").lower()
                 if keyword in label or keyword in title:
-                    btn.grid()
+                    self._show_sidebar_button(mode)
                     matched_buttons.append(btn)
                 else:
-                    btn.grid_remove()
+                    self._hide_sidebar_button(mode)
 
             if matched_buttons:
                 self._group_labels[group_name].grid()
@@ -5626,22 +6557,13 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         if group_name in self._expanded_groups:
             self._expanded_groups.discard(group_name)
             self._set_group_label_state(group_name, False)
-            for btn in self._group_buttons[group_name]:
-                btn.grid_remove()
+            for mode in self._mode_groups[group_name]:
+                self._hide_sidebar_button(mode)
         else:
-            for other_group in list(self._expanded_groups):
-                if other_group != group_name:
-                    self._expanded_groups.discard(other_group)
-                    self._set_group_label_state(other_group, False)
-                    for btn in self._group_buttons[other_group]:
-                        btn.grid_remove()
             self._expanded_groups.add(group_name)
             self._set_group_label_state(group_name, True)
-            # 重新显示按钮（需要按顺序 grid）
-            # 找到分组标签的 row
-            label_row = int(self._group_labels[group_name].grid_info()["row"])
-            for i, btn in enumerate(self._group_buttons[group_name]):
-                btn.grid(row=label_row + 1 + i, column=0, sticky="ew", padx=8, pady=2)
+            for mode in self._mode_groups[group_name]:
+                self._show_sidebar_button(mode)
 
     def _expand_group_for_mode(self, mode: str) -> None:
         """自动展开包含当前模式的分组。"""
@@ -5652,29 +6574,31 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 self._set_group_label_state(group_name, True)
 
     def _apply_responsive_layout(self) -> None:
-        mode = "wide" if self.winfo_width() >= 1220 else "compact"
+        mode = "wide" if self.winfo_width() >= 1180 else "compact"
         if mode == self._layout_mode:
             return
         self._layout_mode = mode
         self._apply_toolbar_layout()
         if mode == "wide":
-            self.body.grid_columnconfigure(0, weight=1)
+            self.body.grid_columnconfigure(0, weight=5)
+            self.body.grid_columnconfigure(1, weight=3)
             self.asset_card.grid_columnconfigure(0, weight=1)
             self.asset_card.grid_columnconfigure(1, weight=1)
-            self.asset_card.grid_configure(column=0, row=0, columnspan=1, padx=6)
-            self.settings_card.grid_configure(column=0, row=1, columnspan=1, padx=6)
-            self.input_panel.grid_configure(row=1, column=0, columnspan=1, padx=(SP["lg"], SP["sm"]), pady=(0, SP["md"]))
-            self.output_panel.grid_configure(row=1, column=1, columnspan=1, padx=(SP["sm"], SP["lg"]), pady=(0, SP["md"]))
+            self.asset_card.grid_configure(column=0, row=0, columnspan=1, sticky="nsew", padx=(6, 4), pady=(4, 6))
+            self.settings_card.grid_configure(column=1, row=0, columnspan=1, sticky="nsew", padx=(4, 6), pady=(4, 6))
+            self.input_panel.grid_configure(row=1, column=0, columnspan=1, padx=(SP["xl"], SP["sm"]), pady=(0, SP["lg"]))
+            self.output_panel.grid_configure(row=1, column=1, columnspan=1, padx=(SP["sm"], SP["xl"]), pady=(0, SP["lg"]))
             self.input_preview_note_label.configure(wraplength=340)
             self.output_preview_note_label.configure(wraplength=300)
             self.output_path_value_label.configure(wraplength=300)
             wrap = 320
         else:
             self.body.grid_columnconfigure(0, weight=1)
+            self.body.grid_columnconfigure(1, weight=0)
             self.asset_card.grid_columnconfigure(0, weight=1)
             self.asset_card.grid_columnconfigure(1, weight=1)
-            self.asset_card.grid_configure(column=0, row=0, columnspan=1, padx=6)
-            self.settings_card.grid_configure(column=0, row=1, columnspan=1, padx=6)
+            self.asset_card.grid_configure(column=0, row=0, columnspan=2, sticky="ew", padx=6, pady=(4, 6))
+            self.settings_card.grid_configure(column=0, row=1, columnspan=2, sticky="ew", padx=6, pady=(0, 6))
             self.input_panel.grid_configure(row=1, column=0, columnspan=2, padx=SP["lg"], pady=(0, SP["sm"]))
             self.output_panel.grid_configure(row=2, column=0, columnspan=2, padx=SP["lg"], pady=(0, SP["md"]))
             self.input_preview_note_label.configure(wraplength=540)
@@ -5688,14 +6612,14 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         width = max(self.winfo_toplevel().winfo_width(), self.winfo_width(), 0)
         compact_toolbar = width < 1450
         section_labels = {"preview": "预览", "summary": "摘要", "result": "结果"} if compact_toolbar else {"preview": "预览", "summary": "摘要", "result": "结果反馈"}
-        section_width = 62 if compact_toolbar else 74
-        top_width = 56 if compact_toolbar else 64
+        section_width = 48 if compact_toolbar else 58
+        top_width = 44 if compact_toolbar else 52
         for button in (self.toolbar_home_button, self.toolbar_settings_button, self.toolbar_help_button, self.toolbar_compact_button, self.toolbar_theme_button):
             button.configure(width=top_width)
         for section, button in self._info_toolbar_buttons.items():
             button.configure(text=section_labels[section], width=section_width)
         if self._toolbar_drawer_hide_button is not None:
-            self._toolbar_drawer_hide_button.configure(width=52 if compact_toolbar else 60, text="收起")
+            self._toolbar_drawer_hide_button.configure(width=42 if compact_toolbar else 48, text="收起")
 
     def _set_mode(self, mode: str) -> None:
         self.mode_var.set(mode)
@@ -5810,7 +6734,8 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
     def _queue_min_count(self, mode: str | None = None) -> int:
         mode = mode or self.mode_var.get()
-        return 2 if mode in ("images_to_gif", "images_to_video", "gif_merge", "video_concat", "image_collage", "image_stitch") else 1
+        effective_mode = self._effective_mode() if mode == self.mode_var.get() else mode
+        return 2 if effective_mode in ("images_to_gif", "images_to_video", "gif_merge", "video_concat", "image_collage", "image_stitch") else 1
 
     def _queue_dimension_summary(self, paths: list[Path]) -> tuple[int, str]:
         image_modes = {"images_to_gif", "images_to_video", "image_collage", "image_stitch", "batch_process"}
@@ -5976,6 +6901,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
     def _mode_fit_config(self) -> dict | None:
         mode = self.mode_var.get()
+        effective_mode = self._effective_mode()
         text_len = len(self.text_entry.get("1.0", "end").strip()) if hasattr(self, "text_entry") else 0
         text_bytes = len(self.text_entry.get("1.0", "end").strip().encode("utf-8")) if hasattr(self, "text_entry") else 0
         steg_capacity = self._steg_capacity_info()
@@ -5984,7 +6910,61 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         else:
             capacity_label = f"{text_len} 字 / 待选图"
         selected = len(self._multi_input_paths)
+        confuse_is_decode = mode == "confuse" and effective_mode == "decode"
+        confuse_is_tomato = mode == "confuse" and effective_mode in ("tomato_encode", "tomato_decode")
+        text_is_read = mode == "text_steg" and effective_mode == "read_text"
+        channel_is_merge = mode == "channels" and effective_mode == "merge_channels"
         configs = {
+            "confuse": {
+                "title": "可逆混淆一体工作台",
+                "desc": "生成和还原是同一个可逆链路的两面。自家混淆需要密钥；番茄模式兼容空间填充曲线类无密钥混淆，但不能破解其他未知算法。",
+                "slots": [
+                    ("方向", self.batch_action_var.get() if self.batch_action_var.get() in CONFUSE_ACTIONS else "生成混淆图"),
+                    ("输入", "已选" if self.input_var.get().strip() else "未选"),
+                    ("密钥", "不需要" if confuse_is_tomato else ("已填" if self.key_var.get().strip() else "未填")),
+                    ("参数", "小番茄/Hilbert 固定算法" if confuse_is_tomato else ("自动识别优先" if confuse_is_decode else f"{self.block_var.get()}块 / {self.rounds_var.get()}轮")),
+                ],
+            },
+            "text_steg": {
+                "title": "隐写文字一体工作台",
+                "desc": "写入和读取共用同一入口。写入时关注容量和扰动；读取时关注密钥匹配和文本结果。",
+                "slots": [
+                    ("方向", "读取隐藏文字" if text_is_read else "写入隐藏文字"),
+                    ("图片", "已选" if self.input_var.get().strip() else "未选"),
+                    ("密钥", "已填" if self.key_var.get().strip() else "未填"),
+                    ("容量/结果", "结果区显示" if text_is_read else capacity_label),
+                ],
+            },
+            "channels": {
+                "title": "RGB 通道一体工作台",
+                "desc": "拆分和合并是同一组通道操作。拆分时从一张图导出 R/G/B；合并时用三张尺寸一致的通道图还原彩色图。",
+                "slots": [
+                    ("方向", "合并 RGB 通道" if channel_is_merge else "拆分 RGB 通道"),
+                    ("主输入", "已选" if self.input_var.get().strip() else "未选"),
+                    ("G 通道", "已选" if self.second_input_var.get().strip() else ("不需要" if not channel_is_merge else "未选")),
+                    ("B 通道", "已选" if self.third_input_var.get().strip() else ("不需要" if not channel_is_merge else "未选")),
+                ],
+            },
+            "gif_edit": {
+                "title": "GIF 编辑一体工作台",
+                "desc": "单个 GIF 的常见操作都放在这里：先导入 GIF，再在“编辑动作”切换裁剪、调速、压缩、倒放、抽帧、改尺寸或拆帧。",
+                "slots": [
+                    ("动作", self.batch_action_var.get() if self.batch_action_var.get() in GIF_EDIT_ACTIONS else GIF_EDIT_ACTIONS[0]),
+                    ("GIF", "已选" if self.input_var.get().strip() else "未选"),
+                    ("帧/时间", f"{self._gif_total_frames} 帧 / {self._gif_total_duration_seconds:.1f}s"),
+                    ("输出", "目录" if effective_mode == "gif_to_images" else ("PNG" if effective_mode in ("gif_first_frame", "gif_extract_frame") else "GIF")),
+                ],
+            },
+            "video_edit": {
+                "title": "视频编辑一体工作台",
+                "desc": "单个视频的衍生操作合并到同一页：先选视频，再按动作切换裁剪、转 GIF、截图、拆帧、压缩、静音、镜像、改分辨率或音频处理。",
+                "slots": [
+                    ("动作", self.video_edit_action_var.get() if self.video_edit_action_var.get() in VIDEO_EDIT_ACTIONS else VIDEO_EDIT_ACTIONS[0]),
+                    ("视频", "已选" if self.input_var.get().strip() else "未选"),
+                    ("区间", f"{self.video_start_var.get()}s / {self.video_duration_var.get()}s"),
+                    ("输出", "目录" if effective_mode == "video_to_images" else ("GIF" if effective_mode == "video_to_gif" else ("音频" if effective_mode == "extract_audio" else "MP4/PNG"))),
+                ],
+            },
             "encode": {
                 "title": "可逆混淆工作台",
                 "desc": "重点是“原图 -> 混淆图 -> 可还原”。后续应补三栏对比和一键试还原；当前先把密钥、分块、轮数作为核心风险项展示。",
@@ -6159,6 +7139,8 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         config = self._mode_fit_config()
         if not config:
             self.mode_fit_frame.grid_remove()
+            if hasattr(self, "mode_fit_toggle_button"):
+                self.mode_fit_toggle_button.configure(state=tk.DISABLED, text="无辅助")
             if hasattr(self, "channel_preview_frame"):
                 self.channel_preview_frame.grid_remove()
             if hasattr(self, "dual_preview_frame"):
@@ -6183,7 +7165,12 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 self.split_options_frame.grid_remove()
             return
 
-        self.mode_fit_frame.grid()
+        if hasattr(self, "mode_fit_toggle_button"):
+            self.mode_fit_toggle_button.configure(state=tk.NORMAL, text="展开辅助" if self._mode_fit_collapsed else "收起辅助")
+        if self._mode_fit_collapsed:
+            self.mode_fit_frame.grid_remove()
+        else:
+            self.mode_fit_frame.grid()
         self.mode_fit_title.configure(text=config["title"])
         self.mode_fit_desc.configure(text=config["desc"])
         for child in self.mode_fit_slots.winfo_children():
@@ -6213,6 +7200,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self._sync_hide_text_panel()
         self._sync_split_options_panel()
 
+        mode = self.mode_var.get()
         if mode == "phantom":
             self.phantom_controls_frame.grid()
             self.phantom_intensity_slider.set(self._phantom_intensity_value())
@@ -6224,7 +7212,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
     def _sync_encode_preview_panel(self) -> None:
         if not hasattr(self, "encode_preview_frame"):
             return
-        if self.mode_var.get() != "encode":
+        if self._effective_mode() != "encode":
             self.encode_preview_frame.grid_remove()
             return
         self.encode_preview_frame.grid()
@@ -6239,7 +7227,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
     def _update_encode_estimate(self) -> None:
         if not hasattr(self, "encode_preview_frame"):
             return
-        if self.mode_var.get() != "encode":
+        if self._effective_mode() != "encode":
             return
         path = self.input_var.get().strip()
         try:
@@ -6303,6 +7291,22 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         ready = bool(self.input_var.get().strip()) and bool(self.key_var.get().strip())
         self.encode_try_restore_button.configure(state="normal" if ready else "disabled")
 
+    def _autofill_decode_params_from_input(self) -> None:
+        if self._effective_mode() != "decode":
+            return
+        path = self.input_var.get().strip()
+        if not path or not Path(path).exists():
+            return
+        payload = read_confuse_payload(path)
+        if not payload:
+            return
+        block_value = str(payload.get("block", "16"))
+        rounds_value = str(payload.get("rounds", "3"))
+        if self.block_var.get() != block_value:
+            self.block_var.set(block_value)
+        if self.rounds_var.get() != rounds_value:
+            self.rounds_var.set(rounds_value)
+
     def _refresh_confuse_panels(self) -> None:
         self._update_encode_estimate()
         self._update_decode_diagnose()
@@ -6310,7 +7314,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
     def _sync_decode_diagnose_panel(self) -> None:
         if not hasattr(self, "decode_diagnose_frame"):
             return
-        if self.mode_var.get() != "decode":
+        if self._effective_mode() != "decode":
             self.decode_diagnose_frame.grid_remove()
             return
         self.decode_diagnose_frame.grid()
@@ -6319,7 +7323,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
     def _update_decode_diagnose(self) -> None:
         if not hasattr(self, "decode_diagnose_frame"):
             return
-        if self.mode_var.get() != "decode":
+        if self._effective_mode() != "decode":
             return
         path = self.input_var.get().strip()
         try:
@@ -6328,7 +7332,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         except Exception:
             block_size, rounds = 16, 3
         if not path or not Path(path).exists():
-            self._decode_diagnose_var.set("导入混淆图并填写参数后显示诊断。")
+            self._decode_diagnose_var.set("导入混淆图后显示诊断；新版 PNG 会自动带出分块和轮数。")
             self.decode_diagnose_label.configure(text_color=COLOR["text_hint"])
             return
         try:
@@ -6347,7 +7351,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             self.decode_diagnose_label.configure(text_color=COLOR["text_danger"])
 
     def _refresh_hide_text_panels(self) -> None:
-        if self.mode_var.get() != "hide_text":
+        if self._effective_mode() != "hide_text":
             return
         self._update_hide_capacity()
         self._update_hide_perturb()
@@ -6355,7 +7359,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
     def _sync_hide_text_panel(self) -> None:
         if not hasattr(self, "hide_text_capacity_frame"):
             return
-        if self.mode_var.get() != "hide_text":
+        if self._effective_mode() != "hide_text":
             self.hide_text_capacity_frame.grid_remove()
             return
         self.hide_text_capacity_frame.grid()
@@ -6365,7 +7369,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
     def _update_hide_capacity(self) -> None:
         if not hasattr(self, "hide_text_capacity_frame"):
             return
-        if self.mode_var.get() != "hide_text":
+        if self._effective_mode() != "hide_text":
             return
         path = self.input_var.get().strip()
         if not path or not Path(path).exists():
@@ -6393,7 +7397,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
     def _update_hide_perturb(self) -> None:
         if not hasattr(self, "hide_text_capacity_frame"):
             return
-        if self.mode_var.get() != "hide_text":
+        if self._effective_mode() != "hide_text":
             return
         path = self.input_var.get().strip()
         text = self.text_entry.get("1.0", "end").strip() if hasattr(self, "text_entry") else ""
@@ -6433,7 +7437,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
     def _sync_split_options_panel(self) -> None:
         if not hasattr(self, "split_options_frame"):
             return
-        if self.mode_var.get() != "split_channels":
+        if self._effective_mode() != "split_channels":
             self.split_options_frame.grid_remove()
             return
         self.split_options_frame.grid()
@@ -7418,20 +8422,70 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.home_environment_var.set(f"{output_text}\n{media_state}\n{history_state}")
 
     def _sync_mode_ui(self) -> None:
-        meta = MODE_META[self.mode_var.get()]
+        current_mode = self.mode_var.get()
+        effective_mode = self._effective_mode()
+        meta = MODE_META[current_mode]
         self.input_label.configure(text=meta["input_label"])
         self.preview_note_var.set(meta["description"])
-        self.run_button.configure(text=meta.get("action_text", "开始处理"))
+        self.run_button.configure(text=self._current_run_text())
+        self._autofill_decode_params_from_input()
 
-        if meta["needs_second"]:
-            self.second_input_label.configure(text=meta["second_label"])
+        if current_mode == "confuse":
+            if effective_mode == "decode":
+                self.input_label.configure(text="混淆图")
+                self.run_button.configure(text="还原这张图")
+                self.preview_note_var.set("选择本工具生成的混淆 PNG 后，会自动读取分块和轮数；密钥仍需手动填写。")
+            elif effective_mode == "tomato_encode":
+                self.input_label.configure(text="原始图片")
+                self.run_button.configure(text="番茄混淆")
+                self.preview_note_var.set("使用小番茄同款空间填充曲线算法生成无密钥混淆图。")
+            elif effective_mode == "tomato_decode":
+                self.input_label.configure(text="番茄混淆图")
+                self.run_button.configure(text="番茄解混淆")
+                self.preview_note_var.set("尝试还原小番茄/Hilbert 曲线类混淆图；不需要密钥。")
+            else:
+                self.input_label.configure(text="原始图片")
+                self.run_button.configure(text="生成混淆图")
+                self.preview_note_var.set("生成可逆混淆 PNG，并写入非密钥参数，方便以后自动还原。")
+        elif current_mode == "text_steg":
+            if effective_mode == "read_text":
+                self.input_label.configure(text="隐藏文字图")
+                self.run_button.configure(text="读取隐藏内容")
+                self.preview_note_var.set("从藏字图中读取文本，必须使用写入时相同密钥。")
+            else:
+                self.input_label.configure(text="载体图片")
+                self.run_button.configure(text="写入隐藏文字")
+                self.preview_note_var.set("把文字写入图片像素最低位，建议输出 PNG。")
+        elif current_mode == "channels":
+            if effective_mode == "merge_channels":
+                self.input_label.configure(text="R 通道图")
+                self.run_button.configure(text="合并 RGB 通道")
+                self.preview_note_var.set("选择 R/G/B 三张尺寸一致的通道图，合并还原彩色图。")
+            else:
+                self.input_label.configure(text="输入图片")
+                self.run_button.configure(text="拆分图片通道")
+                self.preview_note_var.set("把输入图拆成 R/G/B 三张灰度通道图。")
+        elif current_mode == "gif_edit":
+            self.input_label.configure(text="输入 GIF")
+            self.run_button.configure(text=self._current_run_text())
+            self.preview_note_var.set(f"当前 GIF 编辑动作：{self.batch_action_var.get() if self.batch_action_var.get() in GIF_EDIT_ACTIONS else GIF_EDIT_ACTIONS[0]}")
+        elif current_mode == "video_edit":
+            self.input_label.configure(text="输入视频")
+            if effective_mode == "video_replace_audio":
+                self.second_input_label.configure(text="输入音频（替换音轨）")
+            self.run_button.configure(text=self._current_run_text())
+            self.preview_note_var.set(f"当前视频编辑动作：{self.video_edit_action_var.get() if self.video_edit_action_var.get() in VIDEO_EDIT_ACTIONS else VIDEO_EDIT_ACTIONS[0]}")
+
+        needs_second = meta["needs_second"] or (current_mode == "channels" and effective_mode == "merge_channels") or (current_mode == "video_edit" and effective_mode == "video_replace_audio")
+        if needs_second:
+            self.second_input_label.configure(text="G 通道图" if current_mode == "channels" else ("输入音频（替换音轨）" if current_mode == "video_edit" else meta["second_label"]))
             self.second_input_label.grid()
             self.second_input_row.grid()
         else:
             self.second_input_label.grid_remove()
             self.second_input_row.grid_remove()
 
-        if self.mode_var.get() == "merge_channels":
+        if current_mode == "merge_channels" or (current_mode == "channels" and effective_mode == "merge_channels"):
             self.third_input_label.configure(text="B 通道图")
             self.third_input_label.grid()
             self.third_input_row.grid()
@@ -7439,10 +8493,10 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             self.third_input_label.grid_remove()
             self.third_input_row.grid_remove()
 
-        needs_key = meta["needs_key"] or (
-            self.mode_var.get() == "batch_process" and self.batch_action_var.get() in ("encode", "hide_text")
+        needs_key = (meta["needs_key"] and effective_mode not in ("tomato_encode", "tomato_decode")) or (
+            current_mode == "batch_process" and self.batch_action_var.get() in ("encode", "hide_text")
         ) or (
-            self.mode_var.get() == "video_pipeline" and self.pipeline_action_var.get() in ("encode", "hide_text")
+            current_mode == "video_pipeline" and self.pipeline_action_var.get() in ("encode", "hide_text")
         )
         if needs_key:
             self.key_label.grid()
@@ -7451,10 +8505,10 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             self.key_label.grid_remove()
             self.key_row.grid_remove()
 
-        needs_params = meta["needs_params"] or (
-            self.mode_var.get() == "batch_process" and self.batch_action_var.get() == "encode"
+        needs_params = (meta["needs_params"] and effective_mode in ("encode", "decode")) or (
+            current_mode == "batch_process" and self.batch_action_var.get() == "encode"
         ) or (
-            self.mode_var.get() == "video_pipeline" and self.pipeline_action_var.get() == "encode"
+            current_mode == "video_pipeline" and self.pipeline_action_var.get() == "encode"
         )
         if needs_params:
             self.param_label.grid()
@@ -7463,11 +8517,11 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             self.param_label.grid_remove()
             self.param_row.grid_remove()
 
-        show_gif = self.mode_var.get() in ("images_to_gif", "gif_speed", "gif_compress", "gif_merge", "gif_extract_frame", "image_rotate") or (
-            self.mode_var.get() == "batch_process" and self.batch_action_var.get() in ("batch_gif_speed", "batch_gif_compress")
+        show_gif = current_mode in ("images_to_gif", "gif_speed", "gif_compress", "gif_merge", "gif_extract_frame", "image_rotate") or (
+            current_mode == "batch_process" and self.batch_action_var.get() in ("batch_gif_speed", "batch_gif_compress")
         )
 
-        show_video = self.mode_var.get() in (
+        show_video = current_mode in (
             "video_to_gif",
             "video_to_images",
             "images_to_video",
@@ -7482,49 +8536,92 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             "video_concat",
             "video_rotate",
         ) or (
-            self.mode_var.get() == "batch_process" and self.batch_action_var.get() in ("video_to_images", "video_to_gif", "gif_to_video", "trim_video", "batch_compress_video", "batch_mute_video", "batch_gif_compress")
+            current_mode == "batch_process" and self.batch_action_var.get() in ("video_to_images", "video_to_gif", "gif_to_video", "trim_video", "batch_compress_video", "batch_mute_video", "batch_gif_compress")
         )
 
         show_image = False
-        if self.mode_var.get() == "batch_process" and self.batch_action_var.get() in ("resize", "compress", "convert", "watermark_text"):
+        if current_mode == "batch_process" and self.batch_action_var.get() in ("resize", "compress", "convert", "watermark_text"):
             show_image = True
-        elif self.mode_var.get() == "video_pipeline" and self.pipeline_action_var.get() in ("resize", "compress", "convert", "watermark_text"):
+        elif current_mode == "video_pipeline" and self.pipeline_action_var.get() in ("resize", "compress", "convert", "watermark_text"):
             show_image = True
-        elif self.mode_var.get() in ("gif_resize", "video_resize", "image_crop", "image_collage", "image_nine_grid", "image_stitch", "image_batch_rename"):
+        elif current_mode in ("gif_resize", "video_resize", "image_crop", "image_collage", "image_nine_grid", "image_stitch", "image_batch_rename"):
+            show_image = True
+        elif current_mode == "video_edit" and effective_mode == "video_resize":
             show_image = True
 
-        if self.mode_var.get() == "batch_process":
-            self.batch_label.configure(text="批量动作")
-            self.batch_menu.configure(values=list(BATCH_ACTIONS.keys()))
+        if current_mode == "confuse":
+            self.batch_label.configure(text="处理方向")
+            self.batch_menu.configure(values=CONFUSE_ACTIONS)
+            if self.batch_action_var.get() not in CONFUSE_ACTIONS:
+                self.batch_action_var.set(CONFUSE_ACTIONS[0])
             self.batch_label.grid()
             self.batch_menu.grid()
-        elif self.mode_var.get() == "video_rotate":
+        elif current_mode == "text_steg":
+            self.batch_label.configure(text="处理方向")
+            self.batch_menu.configure(values=TEXT_STEG_ACTIONS)
+            if self.batch_action_var.get() not in TEXT_STEG_ACTIONS:
+                self.batch_action_var.set(TEXT_STEG_ACTIONS[0])
+            self.batch_label.grid()
+            self.batch_menu.grid()
+        elif current_mode == "channels":
+            self.batch_label.configure(text="处理方向")
+            self.batch_menu.configure(values=CHANNEL_ACTIONS)
+            if self.batch_action_var.get() not in CHANNEL_ACTIONS:
+                self.batch_action_var.set(CHANNEL_ACTIONS[0])
+            self.batch_label.grid()
+            self.batch_menu.grid()
+        elif current_mode == "gif_edit":
+            self.batch_label.configure(text="编辑动作")
+            self.batch_menu.configure(values=GIF_EDIT_ACTIONS)
+            if self.batch_action_var.get() not in GIF_EDIT_ACTIONS:
+                self.batch_action_var.set(GIF_EDIT_ACTIONS[0])
+            self.batch_label.grid()
+            self.batch_menu.grid()
+        elif current_mode == "video_edit":
+            if effective_mode == "video_mirror":
+                self.batch_label.configure(text="镜像方向")
+                self.batch_menu.configure(values=["horizontal", "vertical", "both"])
+                if self.batch_action_var.get() not in ("horizontal", "vertical", "both"):
+                    self.batch_action_var.set("horizontal")
+                self.batch_label.grid()
+                self.batch_menu.grid()
+            else:
+                self.batch_label.grid_remove()
+                self.batch_menu.grid_remove()
+        elif current_mode == "batch_process":
+            self.batch_label.configure(text="批量动作")
+            self.batch_menu.configure(values=list(BATCH_ACTIONS.keys()))
+            if self.batch_action_var.get() not in BATCH_ACTIONS:
+                self.batch_action_var.set("encode")
+            self.batch_label.grid()
+            self.batch_menu.grid()
+        elif current_mode == "video_rotate":
             self.batch_label.configure(text="旋转角度")
             self.batch_menu.configure(values=["90", "180", "270", "hflip", "vflip"])
             if self.batch_action_var.get() not in ("90", "180", "270", "hflip", "vflip"):
                 self.batch_action_var.set("90")
             self.batch_label.grid()
             self.batch_menu.grid()
-        elif self.mode_var.get() == "video_mirror":
+        elif current_mode == "video_mirror":
             self.batch_label.configure(text="镜像方向")
             self.batch_menu.configure(values=["horizontal", "vertical", "both"])
             if self.batch_action_var.get() not in ("horizontal", "vertical", "both"):
                 self.batch_action_var.set("horizontal")
             self.batch_label.grid()
             self.batch_menu.grid()
-        elif self.mode_var.get() == "image_mirror":
+        elif current_mode == "image_mirror":
             self.batch_label.configure(text="镜像方向")
             self.batch_menu.configure(values=["horizontal", "vertical", "both"])
             if self.batch_action_var.get() not in ("horizontal", "vertical", "both"):
                 self.batch_action_var.set("horizontal")
             self.batch_label.grid()
             self.batch_menu.grid()
-        elif self.mode_var.get() == "image_stitch":
+        elif current_mode == "image_stitch":
             self.batch_label.configure(text="拼接方向")
             self.batch_menu.configure(values=["vertical", "horizontal"])
             self.batch_label.grid()
             self.batch_menu.grid()
-        elif self.mode_var.get() == "image_batch_suffix":
+        elif current_mode == "image_batch_suffix":
             self.batch_label.configure(text="旧后缀")
             self.batch_menu.configure(values=["png", "jpg", "jpeg", "webp", "bmp", "gif"])
             self.batch_label.grid()
@@ -7533,7 +8630,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             self.batch_label.grid_remove()
             self.batch_menu.grid_remove()
 
-        if self.mode_var.get() == "video_pipeline":
+        if current_mode == "video_pipeline":
             self.pipeline_label.configure(text="流水线动作")
             self.pipeline_menu.configure(values=list(PIPELINE_ACTIONS.keys()))
             self.pipeline_export_label.configure(text="流水线导出")
@@ -7542,23 +8639,33 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             self.pipeline_menu.grid()
             self.pipeline_export_label.grid()
             self.pipeline_export_menu.grid()
+        elif current_mode == "image_batch_suffix":
+            self.pipeline_export_label.configure(text="新后缀")
+            self.pipeline_export_menu.configure(values=["jpg", "png", "webp", "bmp", "gif"])
+            if self.pipeline_export_var.get() not in ("jpg", "png", "webp", "bmp", "gif"):
+                self.pipeline_export_var.set("jpg")
+            self.pipeline_label.grid_remove()
+            self.pipeline_menu.grid_remove()
+            self.pipeline_export_label.grid()
+            self.pipeline_export_menu.grid()
         else:
             self.pipeline_label.grid_remove()
             self.pipeline_menu.grid_remove()
             self.pipeline_export_label.grid_remove()
             self.pipeline_export_menu.grid_remove()
 
-        show_text = meta["needs_text"] or (
-            self.mode_var.get() == "batch_process" and self.batch_action_var.get() in ("hide_text", "watermark_text")
+        show_text = (meta["needs_text"] or (current_mode == "text_steg" and effective_mode == "hide_text")) or (
+            current_mode == "batch_process" and self.batch_action_var.get() in ("hide_text", "watermark_text")
         ) or (
-            self.mode_var.get() == "video_pipeline" and self.pipeline_action_var.get() in ("hide_text", "watermark_text")
+            current_mode == "video_pipeline" and self.pipeline_action_var.get() in ("hide_text", "watermark_text")
         ) or (
-            self.mode_var.get() == "image_batch_rename"
+            current_mode == "image_batch_rename"
         )
 
         self._render_presets()
 
-        if meta["supports_output"]:
+        writes_output = meta["supports_output"] and not (current_mode == "text_steg" and effective_mode == "read_text")
+        if writes_output:
             self.output_panel.grid()
             self.output_name_entry.configure(state=tk.NORMAL)
             self.output_dir_entry.configure(state=tk.NORMAL)
@@ -7626,7 +8733,177 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.key_var.set(f"img-{stamp}")
         self.last_result_var.set("已生成随机密钥。处理完成后请记住它，后续读取或还原需要用到。")
 
+    def _folder_input_profile(self) -> tuple[set[str], str, bool]:
+        mode = self.mode_var.get()
+        effective = self._effective_mode()
+        batch_action = self.batch_action_var.get()
+        if mode == "batch_process":
+            if batch_action in ("video_to_images", "video_to_gif", "trim_video", "batch_compress_video", "batch_mute_video", "batch_extract_audio"):
+                return VIDEO_EXTENSIONS, "视频", True
+            if batch_action in ("gif_to_video", "batch_gif_speed", "batch_gif_compress"):
+                return GIF_EXTENSIONS, "GIF", True
+            return IMAGE_EXTENSIONS, "图片", True
+        if mode in ("video_edit", "video_concat", "video_pipeline") or effective in (
+            "video_to_gif", "video_to_images", "trim_video", "video_compress", "video_mute",
+            "extract_audio", "video_thumbnail", "video_mirror", "video_resize", "video_replace_audio",
+        ):
+            return VIDEO_EXTENSIONS, "视频", mode == "video_concat"
+        if mode in ("gif_edit", "gif_merge", "gif_to_video") or effective in (
+            "gif_to_images", "gif_speed", "gif_compress", "gif_reverse", "gif_trim",
+            "gif_first_frame", "gif_extract_frame", "gif_resize",
+        ):
+            return GIF_EXTENSIONS, "GIF", mode == "gif_merge"
+        if mode in ("images_to_gif", "images_to_video", "image_collage", "image_stitch"):
+            return IMAGE_EXTENSIONS, "图片", True
+        if mode in ("phantom", "prism", "channels"):
+            return IMAGE_EXTENSIONS, "图片", True
+        return IMAGE_EXTENSIONS, "图片", False
+
+    def _select_input_folder(self) -> None:
+        folder = filedialog.askdirectory(title="选择输入文件夹")
+        if not folder:
+            return
+        folder_path = Path(folder)
+        if self.mode_var.get() in ("image_batch_rename", "image_batch_suffix"):
+            self._multi_input_paths = []
+            self._reset_queue_undo()
+            self.input_var.set(str(folder_path))
+            if not self.output_dir_var.get().strip():
+                self.output_dir_var.set(self.default_output_dir_var.get().strip() or str(folder_path))
+            if MODE_META[self.mode_var.get()]["supports_output"] and (not self._filename_dirty or not self.output_name_var.get()):
+                self._set_default_output_name(folder_path)
+            try:
+                self.preview_label.configure(text=f"已选择文件夹：{folder_path.name}", image=None)
+            except Exception:
+                pass
+            self.last_result_var.set("目录型任务已选择文件夹。执行前会检查匹配文件数量和冲突风险。")
+            self._update_summary()
+            self._sync_file_batch_preview_panel()
+            return
+        extensions, label, _multi = self._folder_input_profile()
+        paths = sorted(
+            (p for p in folder_path.iterdir() if p.is_file() and p.suffix.lower() in extensions),
+            key=lambda p: p.name.lower(),
+        )
+        if not paths:
+            messagebox.showwarning("没有匹配文件", f"该文件夹下没有可导入的{label}文件。")
+            return
+        self._apply_folder_input_paths(folder_path, paths, label)
+
+    def _apply_folder_input_paths(self, folder: Path, paths: list[Path], label: str) -> None:
+        mode = self.mode_var.get()
+        src = paths[0]
+        _extensions, _label, use_queue = self._folder_input_profile()
+        self._reset_queue_undo()
+        if not self.output_dir_var.get().strip():
+            self.output_dir_var.set(self.default_output_dir_var.get().strip() or str(folder))
+        if MODE_META[mode]["supports_output"] and (not self._filename_dirty or not self.output_name_var.get()):
+            self._set_default_output_name(src)
+
+        if mode in ("phantom", "prism"):
+            self._multi_input_paths = []
+            self.input_var.set(str(src))
+            if len(paths) >= 2:
+                self.second_input_var.set(str(paths[1]))
+            self._load_preview(src)
+            mode_label = "幻影坦克" if mode == "phantom" else "光棱坦克"
+            suffix = "已自动填入前 2 张图。" if len(paths) >= 2 else "仅找到 1 张图，还需要第二张图。"
+            self.last_result_var.set(f"从文件夹导入 {len(paths)} 张图片。{mode_label}{suffix}")
+            self._update_summary()
+            self._sync_mode_fit_panel()
+            return
+
+        if mode == "channels" and self._effective_mode() == "merge_channels":
+            self._multi_input_paths = []
+            self.input_var.set(str(src))
+            if len(paths) >= 2:
+                self.second_input_var.set(str(paths[1]))
+            if len(paths) >= 3:
+                self.third_input_var.set(str(paths[2]))
+            self._load_preview(src)
+            self.last_result_var.set(f"从文件夹导入 {len(paths)} 张图片，已按文件名排序填入前 {min(len(paths), 3)} 个 RGB 通道槽。")
+            self._update_summary()
+            self._sync_mode_fit_panel()
+            return
+
+        if use_queue:
+            self._multi_input_paths = [str(p) for p in paths]
+            self.input_var.set(" | ".join(p.name for p in paths))
+            try:
+                self.preview_label.configure(text=f"已从文件夹导入 {len(paths)} 个{label}", image=None)
+            except Exception:
+                pass
+            self.last_result_var.set(f"从文件夹导入 {len(paths)} 个{label}文件，已按文件名排序加入队列。")
+            if mode == "video_concat":
+                self._refresh_video_concat_probe(force=True)
+            elif mode in ("images_to_gif", "images_to_video", "image_collage", "image_stitch"):
+                self._load_preview(src)
+            self._update_summary()
+            self._refresh_special_workbench_state()
+            self._sync_mode_fit_panel()
+            return
+
+        self._multi_input_paths = []
+        self.input_var.set(str(src))
+        if src.suffix.lower() in IMAGE_EXTENSIONS:
+            self._load_preview(src)
+        else:
+            try:
+                self.preview_label.configure(text=f"{label}文件已选择", image=None)
+            except Exception:
+                pass
+        self.last_result_var.set(f"从文件夹导入 {len(paths)} 个{label}文件，当前功能使用第一项：{src.name}")
+        self._update_summary()
+        self._refresh_special_workbench_state()
+        self._sync_mode_fit_panel()
+
     def _select_input(self) -> None:
+        if self.mode_var.get() in ("phantom", "prism"):
+            paths = filedialog.askopenfilenames(title="选择两张输入图片（第一张为明图/可见图，第二张为暗图/隐藏图）", filetypes=IMAGE_TYPES)
+            if not paths:
+                return
+            self._multi_input_paths = []
+            self._reset_queue_undo()
+            src = Path(paths[0])
+            self.input_var.set(str(src))
+            if len(paths) >= 2:
+                self.second_input_var.set(str(Path(paths[1])))
+            if not self.output_dir_var.get().strip():
+                self.output_dir_var.set(self.default_output_dir_var.get().strip() or str(src.parent))
+            if MODE_META[self.mode_var.get()]["supports_output"] and (not self._filename_dirty or not self.output_name_var.get()):
+                self._set_default_output_name(src)
+            self._load_preview(src)
+            mode_label = "幻影坦克" if self.mode_var.get() == "phantom" else "光棱坦克"
+            if len(paths) >= 2:
+                self.last_result_var.set(f"已选择 2 张图。{mode_label}将输出 1 张合成 PNG。")
+            else:
+                self.last_result_var.set(f"已选择主图。{mode_label}还需要再选择第二张图。")
+            self._update_summary()
+            self._sync_mode_fit_panel()
+            return
+
+        if self.mode_var.get() == "channels" and self._effective_mode() == "merge_channels":
+            paths = filedialog.askopenfilenames(title="选择 R/G/B 三张通道图（按选择顺序填入）", filetypes=IMAGE_TYPES)
+            if not paths:
+                return
+            self._multi_input_paths = []
+            self._reset_queue_undo()
+            src = Path(paths[0])
+            self.input_var.set(str(src))
+            if len(paths) >= 2:
+                self.second_input_var.set(str(Path(paths[1])))
+            if len(paths) >= 3:
+                self.third_input_var.set(str(Path(paths[2])))
+            if not self.output_dir_var.get().strip():
+                self.output_dir_var.set(self.default_output_dir_var.get().strip() or str(src.parent))
+            if MODE_META[self.mode_var.get()]["supports_output"] and (not self._filename_dirty or not self.output_name_var.get()):
+                self._set_default_output_name(src)
+            self._load_preview(src)
+            self.last_result_var.set(f"已填入 {min(len(paths), 3)} 个通道槽。RGB 通道合并将输出 1 张彩色 PNG。")
+            self._update_summary()
+            self._sync_mode_fit_panel()
+            return
+
         if self.mode_var.get() == "batch_process":
             batch_action = self.batch_action_var.get()
             if batch_action in ("video_to_images", "video_to_gif", "trim_video", "batch_compress_video", "batch_mute_video", "batch_extract_audio"):
@@ -7666,6 +8943,42 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             self.last_result_var.set("已选择视频文件。现在可以直接运行拆帧 + 图片处理流水线。")
             self._update_summary()
             return
+        if self.mode_var.get() == "video_edit":
+            path = filedialog.askopenfilename(title="选择输入视频", filetypes=VIDEO_TYPES)
+            if not path:
+                return
+            self._multi_input_paths = []
+            self._reset_queue_undo()
+            src = Path(path)
+            self.input_var.set(str(src))
+            if not self.output_dir_var.get().strip():
+                self.output_dir_var.set(self.default_output_dir_var.get().strip() or str(src.parent))
+            if MODE_META[self.mode_var.get()]["supports_output"] and (not self._filename_dirty or not self.output_name_var.get()):
+                self._set_default_output_name(src)
+            self.preview_label.configure(text="视频文件已选择", image=None)
+            self.last_result_var.set("已选择视频。现在可以在“编辑动作”里切换裁剪、转 GIF、截图、拆帧、压缩、静音、镜像、改分辨率或音频处理。")
+            self._update_summary()
+            self._refresh_special_workbench_state()
+            return
+
+        if self.mode_var.get() in ("image_batch_rename", "image_batch_suffix"):
+            path = filedialog.askdirectory(title="选择要批量整理的文件夹")
+            if not path:
+                return
+            src = Path(path)
+            self._multi_input_paths = []
+            self._reset_queue_undo()
+            self.input_var.set(str(src))
+            if not self.output_dir_var.get().strip():
+                self.output_dir_var.set(self.default_output_dir_var.get().strip() or str(src))
+            if MODE_META[self.mode_var.get()]["supports_output"] and (not self._filename_dirty or not self.output_name_var.get()):
+                self._set_default_output_name(src)
+            self.preview_label.configure(text=f"已选择文件夹：{src.name}", image=None)
+            self.last_result_var.set("目录型任务已选择文件夹。执行前会检查匹配文件数量和冲突风险。")
+            self._update_summary()
+            self._sync_file_batch_preview_panel()
+            return
+
         if self.mode_var.get() in ("video_to_gif", "video_to_images", "trim_video", "video_compress", "video_mute", "extract_audio", "video_thumbnail", "video_rotate", "video_mirror", "video_resize", "video_replace_audio"):
             path = filedialog.askopenfilename(title="选择输入视频", filetypes=VIDEO_TYPES)
             if not path:
@@ -7692,6 +9005,24 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             else:
                 self.last_result_var.set("已选择视频文件。现在可以开始拆帧。")
             self._update_summary()
+            return
+
+        if self.mode_var.get() == "gif_edit":
+            path = filedialog.askopenfilename(title="选择输入 GIF", filetypes=GIF_TYPES)
+            if not path:
+                return
+            self._multi_input_paths = []
+            self._reset_queue_undo()
+            src = Path(path)
+            self.input_var.set(str(src))
+            if not self.output_dir_var.get().strip():
+                self.output_dir_var.set(self.default_output_dir_var.get().strip() or str(src.parent))
+            if MODE_META[self.mode_var.get()]["supports_output"] and (not self._filename_dirty or not self.output_name_var.get()):
+                self._set_default_output_name(src)
+            self.preview_label.configure(text="GIF 文件已选择", image=None)
+            self.last_result_var.set("已选择 GIF。现在可以在“编辑动作”里切换裁剪、调速、压缩、倒放、抽帧或改尺寸。")
+            self._update_summary()
+            self._refresh_special_workbench_state()
             return
 
         # 多选 GIF（GIF 合并）
@@ -7731,20 +9062,6 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             self._refresh_video_concat_probe()
             self._update_summary()
             self._refresh_special_workbench_state()
-            return
-
-        # 目录选择（批量重命名/改后缀）
-        if self.mode_var.get() in ("image_batch_rename", "image_batch_suffix"):
-            path = filedialog.askdirectory(title="选择输入目录")
-            if not path:
-                return
-            self._multi_input_paths = []
-            self._reset_queue_undo()
-            src = Path(path)
-            self.input_var.set(str(src))
-            self.output_dir_var.set(str(src))
-            self.last_result_var.set("已选择目录。现在可以执行。")
-            self._update_summary()
             return
 
         # 多选图片（拼图/长图拼接）
@@ -7811,13 +9128,13 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self._update_summary()
 
     def _select_second_input(self) -> None:
-        if self.mode_var.get() == "video_replace_audio":
+        if self.mode_var.get() == "video_replace_audio" or (self.mode_var.get() == "video_edit" and self._effective_mode() == "video_replace_audio"):
             path = filedialog.askopenfilename(title="选择音频文件", filetypes=[("音频文件", "*.mp3 *.wav *.aac *.ogg *.flac *.m4a *.wma")])
         else:
             path = filedialog.askopenfilename(title="选择第二张图", filetypes=IMAGE_TYPES)
         if path:
             self.second_input_var.set(path)
-            if self.mode_var.get() == "video_replace_audio":
+            if self.mode_var.get() == "video_replace_audio" or (self.mode_var.get() == "video_edit" and self._effective_mode() == "video_replace_audio"):
                 self._refresh_special_workbench_state()
                 self._update_summary()
 
@@ -7907,15 +9224,19 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             risk = "数量偏多，建议缩短区间或降低 FPS。" if frame_count > 500 else "数量可控。"
             return (
                 f"输出计划：约 {frame_count} 张 PNG\n"
-                f"区间：{start:.2f}s - {start + effective_duration:.2f}s · FPS {fps}\n"
+                f"区间：{self._format_media_time(start)} - {self._format_media_time(start + effective_duration)} · 帧率 {fps}\n"
                 f"命名示例：frame_000001.png ... frame_{frame_count:06d}.png\n"
                 f"{risk}"
             )
         if mode == "video_to_gif":
             frame_count = max(1, int(max(effective_duration, 0.0) * max(fps, 1) + 0.999))
-            return f"输出计划：约 {frame_count} 帧 GIF · 区间 {start:.2f}s - {start + max(effective_duration, 0.0):.2f}s"
+            return f"输出计划：约 {frame_count} 帧 GIF · 区间 {self._format_media_time(start)} - {self._format_media_time(start + max(effective_duration, 0.0))}"
         if mode == "trim_video":
-            return f"输出计划：保留 {max(effective_duration, 0.0):.2f}s 视频片段。"
+            return f"输出计划：保留 {self._format_media_time(max(effective_duration, 0.0))} 视频片段。"
+        if mode == "video_uniform_split":
+            parts = max(2, int(max(duration, 2)))
+            each = (self._video_duration_seconds or 0.0) / parts if parts else 0.0
+            return f"输出计划：均匀切成 {parts} 段，每段约 {self._format_media_time(each)}，输出到同名文件夹。"
         if mode == "video_thumbnail":
             points = sorted(set(round(float(item), 2) for item in self._video_thumbnail_points if float(item) >= 0))
             if not points:
@@ -8251,37 +9572,46 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
     def _reset_params(self) -> None:
         """恢复当前模式的默认参数。"""
         mode = self.mode_var.get()
+        effective_mode = self._effective_mode()
         # 视频类默认
-        if mode in ("video_to_gif", "video_to_images", "trim_video", "video_pipeline",
+        if effective_mode in ("video_edit", "video_to_gif", "video_to_images", "trim_video", "video_uniform_split", "video_pipeline",
                     "video_compress", "video_mute", "gif_to_video", "video_thumbnail",
                     "video_concat", "video_rotate", "video_mirror", "video_resize",
                     "video_replace_audio", "gif_compress", "gif_trim",
                     "images_to_video"):
-            self.video_fps_var.set("10" if mode in ("video_to_gif", "video_pipeline") else "24")
-            self.video_width_var.set("480" if mode in ("video_to_gif",) else "720")
+            self.video_fps_var.set("10" if effective_mode in ("video_to_gif", "video_pipeline") else "24")
+            self.video_width_var.set("480" if effective_mode in ("video_to_gif",) else "720")
             self.video_start_var.set("0.0")
-            self.video_duration_var.set("3.0")
-        if mode == "video_resize":
+            self.video_duration_var.set("20" if effective_mode == "video_uniform_split" else "3.0")
+        if mode == "video_edit":
+            if self.video_edit_action_var.get() not in VIDEO_EDIT_ACTIONS:
+                self.video_edit_action_var.set(VIDEO_EDIT_ACTIONS[0])
+        if effective_mode == "video_resize":
             self.video_keep_aspect_var.set(True)
             self.video_height_var.set("0")
             self.video_resize_strategy_var.set("填充黑边")
             self.video_resize_height_entry.configure(state="disabled")
-        if mode == "video_concat":
+        if effective_mode == "video_concat":
             self._video_concat_metas = []
             self.video_concat_compat_var.set("")
-        if mode == "extract_audio":
+        if effective_mode == "extract_audio":
             self.audio_format_var.set("MP3")
             self._last_extract_audio_path = ""
             try:
                 self.audio_preview_button.configure(state=tk.DISABLED)
             except Exception:
                 pass
-        if mode in ("images_to_gif", "gif_speed", "gif_compress", "gif_merge",
+        if effective_mode in ("images_to_gif", "gif_speed", "gif_compress", "gif_merge",
                     "gif_resize", "gif_reverse", "gif_trim",
-                    "gif_first_frame", "gif_extract_frame"):
-            self.gif_duration_var.set("250" if mode == "images_to_gif" else "120")
+                    "gif_uniform_split", "gif_first_frame", "gif_extract_frame"):
+            if effective_mode == "images_to_gif":
+                self.gif_duration_var.set("250")
+            elif effective_mode == "gif_uniform_split":
+                self.gif_duration_var.set("10")
+            else:
+                self.gif_duration_var.set("120")
             self.gif_loop_var.set("0")
-            if mode == "gif_speed":
+            if effective_mode == "gif_speed":
                 self.gif_speed_factor_var.set("1.0")
         if mode == "image_rotate":
             self.gif_duration_var.set("90")
@@ -8339,14 +9669,72 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
     def _set_default_output_name(self, input_path: Path) -> None:
         mode = self.mode_var.get()
+        effective_mode = self._effective_mode()
         suffix = MODE_META[mode]["output_suffix"]
-        if mode in ("images_to_gif", "video_to_gif", "gif_speed", "gif_compress", "gif_reverse", "gif_trim", "gif_merge", "gif_resize"):
+        if mode == "confuse":
+            if effective_mode == "decode":
+                suffix = "_还原图"
+            elif effective_mode == "tomato_encode":
+                suffix = "_番茄混淆"
+            elif effective_mode == "tomato_decode":
+                suffix = "_番茄解混淆"
+            else:
+                suffix = "_混淆图"
+        elif mode == "text_steg":
+            suffix = "_读取结果" if effective_mode == "read_text" else "_隐藏文字"
+        elif mode == "channels":
+            suffix = "_通道还原" if effective_mode == "merge_channels" else "_通道"
+        elif mode == "gif_edit":
+            suffix = {
+                "gif_trim": "_GIF裁剪",
+                "gif_speed": "_GIF调速",
+                "gif_compress": "_GIF压缩",
+                "gif_reverse": "_倒放",
+                "gif_uniform_split": "_GIF均匀切段",
+                "gif_first_frame": "_首帧",
+                "gif_extract_frame": "_指定帧",
+                "gif_resize": "_改尺寸",
+                "gif_to_images": "_GIF拆帧",
+            }.get(effective_mode, "_GIF编辑")
+        elif mode == "video_edit":
+            suffix = {
+                "trim_video": "_视频裁剪",
+                "video_to_gif": "_视频转GIF",
+                "video_thumbnail": "_截图",
+                "video_to_images": "_视频拆帧",
+                "video_compress": "_视频压缩",
+                "video_mute": "_静音视频",
+                "video_uniform_split": "_视频均匀切段",
+                "video_mirror": "_镜像",
+                "video_resize": "_改分辨率",
+                "extract_audio": "_提取音频",
+                "video_replace_audio": "_替换音轨",
+            }.get(effective_mode, "_视频编辑")
+        if mode == "gif_edit" and effective_mode == "gif_uniform_split":
+            filename = f"{input_path.stem}{suffix}"
+        elif mode == "gif_edit" and effective_mode in ("gif_trim", "gif_speed", "gif_compress", "gif_reverse", "gif_resize"):
+            filename = f"{input_path.stem}{suffix}.gif"
+        elif mode == "gif_edit" and effective_mode in ("gif_first_frame", "gif_extract_frame"):
+            filename = f"{input_path.stem}{suffix}.png"
+        elif mode == "gif_edit" and effective_mode == "gif_to_images":
+            filename = f"{input_path.stem}{suffix}"
+        elif mode == "video_edit" and effective_mode == "video_to_gif":
+            filename = f"{input_path.stem}{suffix}.gif"
+        elif mode == "video_edit" and effective_mode == "video_thumbnail":
+            filename = f"{input_path.stem}{suffix}.png"
+        elif mode == "video_edit" and effective_mode in ("video_to_images", "video_uniform_split"):
+            filename = f"{input_path.stem}{suffix}"
+        elif mode == "video_edit" and effective_mode == "extract_audio":
+            filename = f"{input_path.stem}{suffix}.mp3"
+        elif mode == "video_edit":
+            filename = f"{input_path.stem}{suffix}.mp4"
+        elif mode in ("images_to_gif", "video_to_gif", "gif_speed", "gif_compress", "gif_reverse", "gif_trim", "gif_merge", "gif_resize"):
             filename = f"{input_path.stem}{suffix}.gif"
         elif mode in ("images_to_video", "gif_to_video", "trim_video", "video_compress", "video_mute", "video_concat", "video_rotate", "video_mirror", "video_resize", "video_replace_audio"):
             filename = f"{input_path.stem}{suffix}.mp4"
         elif mode == "extract_audio":
             filename = f"{input_path.stem}{suffix}.mp3"
-        elif mode in ("gif_to_images", "restore_bundle", "batch_process", "video_to_images", "video_pipeline", "image_nine_grid", "image_batch_rename", "image_batch_suffix"):
+        elif mode in ("gif_to_images", "restore_bundle", "batch_process", "video_to_images", "video_pipeline", "image_nine_grid", "image_batch_rename", "image_batch_suffix") or (mode == "channels" and effective_mode == "split_channels"):
             filename = f"{input_path.stem}{suffix}"
         elif mode in ("image_collage", "image_stitch"):
             filename = f"{suffix.lstrip('_') or '拼接'}.png"
@@ -8470,6 +9858,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             return None
         path = Path(output_dir) / output_name
         mode = self.mode_var.get()
+        effective_mode = self._effective_mode()
 
         # 自动按功能创建子目录（不改变用户设置的 output_dir_var）
         auto_subdirs = {
@@ -8487,11 +9876,56 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             "image_crop": "图片裁剪", "image_rotate": "图片旋转", "image_mirror": "图片镜像",
             "image_collage": "拼图", "image_nine_grid": "九宫格", "image_stitch": "长图拼接",
             "video_pipeline": "视频流水线", "batch_process": "批量处理",
+            "confuse": "番茄解混淆" if effective_mode == "tomato_decode" else ("番茄混淆" if effective_mode == "tomato_encode" else ("还原图" if effective_mode == "decode" else "混淆图")),
+            "text_steg": "读取文字" if effective_mode == "read_text" else "藏字图",
+            "channels": "通道还原" if effective_mode == "merge_channels" else "通道拆分",
+            "gif_edit": {
+                "gif_trim": "GIF裁剪",
+                "gif_uniform_split": "GIF均匀切段",
+                "gif_speed": "GIF调速",
+                "gif_compress": "GIF压缩",
+                "gif_reverse": "GIF倒放",
+                "gif_first_frame": "首帧提取",
+                "gif_extract_frame": "指定帧",
+                "gif_resize": "GIF改尺寸",
+                "gif_to_images": "GIF拆帧",
+            }.get(effective_mode, "GIF编辑"),
+            "video_edit": {
+                "trim_video": "视频裁剪",
+                "video_uniform_split": "视频均匀切段",
+                "video_to_gif": "视频转GIF",
+                "video_thumbnail": "视频截图",
+                "video_to_images": "视频拆帧",
+                "video_compress": "视频压缩",
+                "video_mute": "视频静音",
+                "video_mirror": "视频镜像",
+                "video_resize": "改分辨率",
+                "extract_audio": "提取音频",
+                "video_replace_audio": "替换音轨",
+            }.get(effective_mode, "视频编辑"),
         }
         if mode in auto_subdirs:
             sub = auto_subdirs[mode]
             path = path.parent / sub / path.name
-        if mode in ("images_to_gif", "video_to_gif", "gif_speed", "gif_compress"):
+        if mode == "video_edit" and effective_mode == "video_to_gif":
+            if path.suffix.lower() != ".gif":
+                path = path.with_suffix(".gif")
+        elif mode == "video_edit" and effective_mode in ("trim_video", "video_compress", "video_mute", "video_mirror", "video_resize", "video_replace_audio"):
+            if path.suffix.lower() != ".mp4":
+                path = path.with_suffix(".mp4")
+        elif mode == "video_edit" and effective_mode == "video_thumbnail":
+            if path.suffix.lower() != ".png":
+                path = path.with_suffix(".png")
+        elif mode == "video_edit" and effective_mode == "extract_audio":
+            if path.suffix.lower() != ".mp3":
+                path = path.with_suffix(".mp3")
+        elif mode == "gif_edit" and effective_mode in ("gif_trim", "gif_speed", "gif_compress", "gif_reverse", "gif_resize"):
+            if path.suffix.lower() != ".gif":
+                path = path.with_suffix(".gif")
+        elif mode == "gif_edit" and effective_mode in ("gif_first_frame", "gif_extract_frame"):
+            if path.suffix.lower() != ".png":
+                path = path.with_suffix(".png")
+        elif mode in ("images_to_gif", "video_to_gif", "gif_speed", "gif_compress"):
             if path.suffix.lower() != ".gif":
                 path = path.with_suffix(".gif")
         elif mode in ("images_to_video", "gif_to_video", "trim_video", "video_compress", "video_mute"):
@@ -8500,7 +9934,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         elif mode == "extract_audio":
             if path.suffix.lower() != ".mp3":
                 path = path.with_suffix(".mp3")
-        elif mode in ("gif_to_images", "restore_bundle", "batch_process", "video_to_images", "video_pipeline", "image_nine_grid", "image_batch_rename", "image_batch_suffix"):
+        elif mode in ("gif_to_images", "restore_bundle", "batch_process", "video_to_images", "video_pipeline", "image_nine_grid", "image_batch_rename", "image_batch_suffix") or (mode == "channels" and effective_mode == "split_channels") or (mode == "gif_edit" and effective_mode in ("gif_to_images", "gif_uniform_split")) or (mode == "video_edit" and effective_mode in ("video_to_images", "video_uniform_split")):
             # 目录型输出自动避免重名
             if path.exists():
                 parent = path.parent
@@ -8527,6 +9961,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
     def _update_summary(self) -> None:
         mode = self.mode_var.get()
+        effective_mode = self._effective_mode()
         if mode == "home":
             self.final_path_var.set("首页不直接输出文件")
             self.params_value_var.set("从快捷入口开始，或查看最近处理记录")
@@ -8545,14 +9980,61 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             self.output_estimate_var.set(self._estimate_output_size_text())
             return
         output_path = self._final_output_path()
-        if MODE_META[mode]["supports_output"] and output_path:
+        writes_output = MODE_META[mode]["supports_output"] and not (mode == "text_steg" and effective_mode == "read_text")
+        if writes_output and output_path:
             self.final_path_var.set(str(output_path))
-        elif not MODE_META[mode]["supports_output"]:
+        elif not writes_output:
             self.final_path_var.set("本模式直接显示结果，不写输出文件")
         else:
             self.final_path_var.set("尚未设置输出")
 
-        if mode in ("encode", "decode"):
+        if mode == "confuse":
+            if effective_mode in ("tomato_encode", "tomato_decode"):
+                self.params_value_var.set(f"{self.batch_action_var.get()} / 无密钥 / 小番茄-Hilbert 固定算法")
+            else:
+                action_text = "还原混淆图" if effective_mode == "decode" else "生成混淆图"
+                auto_text = " / 自动识别参数优先" if effective_mode == "decode" else " / 写入参数元数据"
+                self.params_value_var.set(
+                    f"{action_text} / 密钥: {'已填' if self.key_var.get() else '未填'} / 分块 {self.block_var.get()} / 轮数 {self.rounds_var.get()}{auto_text}"
+                )
+        elif mode == "text_steg":
+            action_text = "读取隐藏文字" if effective_mode == "read_text" else "写入隐藏文字"
+            extra = " / 结果区显示文本" if effective_mode == "read_text" else f" / 文本 {len(self.text_entry.get('1.0', 'end').strip()) if hasattr(self, 'text_entry') else 0} 字"
+            self.params_value_var.set(f"{action_text} / 密钥: {'已填' if self.key_var.get() else '未填'}{extra}")
+        elif mode == "channels":
+            action_text = "合并 RGB 通道" if effective_mode == "merge_channels" else "拆分 RGB 通道"
+            self.params_value_var.set(f"{action_text} / 导出通道: {','.join(self._selected_split_channels())}")
+        elif mode == "gif_edit":
+            action_text = self.batch_action_var.get() if self.batch_action_var.get() in GIF_EDIT_ACTIONS else GIF_EDIT_ACTIONS[0]
+            details = {
+                "gif_trim": f"起点 {self._format_media_time(self._safe_float(self.video_start_var.get(), 0.0))} / 时长 {self._format_media_time(self._safe_float(self.video_duration_var.get(), 0.0))}",
+                "gif_uniform_split": f"均匀切 {self.gif_duration_var.get()} 份",
+                "gif_speed": f"倍率 {self.gif_speed_factor_var.get()}× / 循环 {self.gif_loop_var.get()}",
+                "gif_compress": f"宽度 {self.video_width_var.get()} / 帧间隔 {self.gif_duration_var.get()}ms",
+                "gif_reverse": "保持原尺寸和原节奏",
+                "gif_first_frame": "导出第 1 帧 PNG",
+                "gif_extract_frame": f"目标帧 {self.gif_duration_var.get()} / 点位 {len(self._gif_extract_frame_points)}",
+                "gif_resize": f"尺寸 {self.image_width_var.get()}×{self.image_height_var.get()}",
+                "gif_to_images": "目录型输出 / 逐帧 PNG",
+            }.get(effective_mode, "")
+            self.params_value_var.set(f"{action_text} / {details}")
+        elif mode == "video_edit":
+            action_text = self.video_edit_action_var.get() if self.video_edit_action_var.get() in VIDEO_EDIT_ACTIONS else VIDEO_EDIT_ACTIONS[0]
+            details = {
+                "trim_video": f"起点 {self._format_media_time(self._safe_float(self.video_start_var.get(), 0.0))} / 时长 {self._format_media_time(self._safe_float(self.video_duration_var.get(), 0.0))}",
+                "video_uniform_split": f"均匀切 {self.video_duration_var.get()} 份 / 帧率 {self.video_fps_var.get()} / 宽度 {self.video_width_var.get()}",
+                "video_to_gif": f"帧率 {self.video_fps_var.get()} / 宽度 {self.video_width_var.get()} / 时长 {self._format_media_time(self._safe_float(self.video_duration_var.get(), 0.0))}",
+                "video_thumbnail": f"截图点 {len(self._video_thumbnail_points)} / 宽度 {self.video_width_var.get()}",
+                "video_to_images": f"抽帧 {self.video_fps_var.get()} FPS / 宽度 {self.video_width_var.get()}",
+                "video_compress": f"帧率 {self.video_fps_var.get()} / 宽度 {self.video_width_var.get()}",
+                "video_mute": "移除音轨 / 保留画面",
+                "video_mirror": f"方向 {self.batch_action_var.get()} / 宽度 {self.video_width_var.get()}",
+                "video_resize": f"目标宽度 {self.video_width_var.get()} / {self.video_resize_strategy_var.get()}",
+                "extract_audio": f"导出 {self._map_audio_format(self.audio_format_var.get()).upper()}",
+                "video_replace_audio": "视频 + 新音频",
+            }.get(effective_mode, "")
+            self.params_value_var.set(f"{action_text} / {details}")
+        elif mode in ("encode", "decode"):
             base = f"密钥: {'已填' if self.key_var.get() else '未填'} / 分块 {self.block_var.get()} / 轮数 {self.rounds_var.get()}"
             self.params_value_var.set(base + (" / 可一键试还原" if mode == "encode" else ""))
         elif mode == "images_to_gif":
@@ -8665,7 +10147,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 f"起始 {self.image_width_var.get()} / 位数 {self.image_height_var.get()}"
             )
         elif mode == "image_batch_suffix":
-            self.params_value_var.set(f"改后缀 .{self.batch_action_var.get()} → .jpg")
+            self.params_value_var.set(f"改后缀 .{self.batch_action_var.get()} → .{self.pipeline_export_var.get() or 'jpg'}")
         elif mode == "video_pipeline":
             self.params_value_var.set(
                 f"{PIPELINE_ACTIONS.get(self.pipeline_action_var.get(), self.pipeline_action_var.get())} / {PIPELINE_EXPORTS.get(self.pipeline_export_var.get(), self.pipeline_export_var.get())} / FPS {self.video_fps_var.get()} / 时长 {self.video_duration_var.get()}s"
@@ -8706,16 +10188,18 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self._sync_mode_fit_panel()
 
     def _validate(self) -> dict | None:
-        mode = self.mode_var.get()
-        meta = MODE_META[mode]
+        selected_mode = self.mode_var.get()
+        mode = self._effective_mode()
+        meta = MODE_META[selected_mode]
         raw_input = self.input_var.get().strip()
         if mode in ("images_to_gif", "images_to_video", "batch_process"):
             input_path = Path(self._multi_input_paths[0]) if self._multi_input_paths else Path("")
         else:
             input_path = Path(raw_input)
-        second_input = Path(self.second_input_var.get().strip()) if meta["needs_second"] else None
+        needs_second = meta["needs_second"] or (selected_mode == "channels" and mode == "merge_channels")
+        second_input = Path(self.second_input_var.get().strip()) if needs_second else None
         third_input = Path(self.third_input_var.get().strip()) if mode == "merge_channels" else None
-        output_path = self._final_output_path() if meta["supports_output"] else None
+        output_path = self._final_output_path() if meta["supports_output"] and mode != "read_text" else None
         key = self.key_var.get()
         if self._multi_input_paths:
             missing_inputs = [path for path in self._multi_input_paths if not Path(path).exists()]
@@ -8755,7 +10239,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             messagebox.showerror("输入文件不存在", f"找不到输入文件：\n{input_path}\n\n如果这是从历史任务恢复的记录，请重新选择输入文件。")
             return None
 
-        if meta["needs_second"] and (not second_input or not second_input.exists()):
+        if needs_second and (not second_input or not second_input.exists()):
             messagebox.showerror("第二输入不存在", f"找不到第二输入文件：\n{second_input or ''}\n\n请重新选择。")
             return None
         if second_input is not None and not second_input.exists():
@@ -8764,10 +10248,23 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         if third_input is not None and not third_input.exists():
             messagebox.showerror("第三输入不存在", f"找不到 B 通道图：\n{third_input}\n\n请重新选择。")
             return None
+        if mode == "merge_channels":
+            try:
+                with Image.open(str(input_path)) as r_img, Image.open(str(second_input)) as g_img, Image.open(str(third_input)) as b_img:
+                    sizes = (r_img.size, g_img.size, b_img.size)
+                if sizes[1] != sizes[0] or sizes[2] != sizes[0]:
+                    messagebox.showerror(
+                        "通道尺寸不一致",
+                        f"R/G/B 三张图尺寸必须一致。\nR: {sizes[0][0]}x{sizes[0][1]}\nG: {sizes[1][0]}x{sizes[1][1]}\nB: {sizes[2][0]}x{sizes[2][1]}",
+                    )
+                    return None
+            except Exception as exc:
+                messagebox.showerror("通道图读取失败", f"无法读取 R/G/B 通道图：\n{exc}")
+                return None
         if (
-            meta["needs_key"]
-            or (mode == "batch_process" and self.batch_action_var.get() in ("encode", "hide_text"))
-            or (mode == "video_pipeline" and self.pipeline_action_var.get() in ("encode", "hide_text"))
+            (meta["needs_key"] and mode not in ("tomato_encode", "tomato_decode"))
+            or (selected_mode == "batch_process" and self.batch_action_var.get() in ("encode", "hide_text"))
+            or (selected_mode == "video_pipeline" and self.pipeline_action_var.get() in ("encode", "hide_text"))
         ) and not key:
             messagebox.showerror("缺少密钥", "请填写密钥。")
             return None
@@ -8775,9 +10272,9 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         block_size = 16
         rounds = 3
         if (
-            meta["needs_params"]
-            or (mode == "batch_process" and self.batch_action_var.get() == "encode")
-            or (mode == "video_pipeline" and self.pipeline_action_var.get() == "encode")
+            (meta["needs_params"] and mode in ("encode", "decode"))
+            or (selected_mode == "batch_process" and self.batch_action_var.get() == "encode")
+            or (selected_mode == "video_pipeline" and self.pipeline_action_var.get() == "encode")
         ):
             try:
                 block_size = int(self.block_var.get())
@@ -8788,12 +10285,18 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             if block_size < 2 or rounds < 1:
                 messagebox.showerror("参数错误", "分块 >= 2 且轮数 >= 1。")
                 return None
+        if mode == "decode":
+            payload = read_confuse_payload(str(input_path))
+            if payload:
+                block_size = int(payload.get("block", block_size))
+                rounds = int(payload.get("rounds", rounds))
 
         text_payload = ""
         if (
             meta["needs_text"]
-            or (mode == "batch_process" and self.batch_action_var.get() in ("hide_text", "watermark_text"))
-            or (mode == "video_pipeline" and self.pipeline_action_var.get() in ("hide_text", "watermark_text"))
+            or (selected_mode == "text_steg" and mode == "hide_text")
+            or (selected_mode == "batch_process" and self.batch_action_var.get() in ("hide_text", "watermark_text"))
+            or (selected_mode == "video_pipeline" and self.pipeline_action_var.get() in ("hide_text", "watermark_text"))
         ):
             text_payload = self.text_entry.get("1.0", "end").strip()
             if not text_payload:
@@ -8810,18 +10313,23 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
         gif_duration = 250
         gif_loop = 0
-        if mode in ("images_to_gif", "gif_speed", "gif_compress", "gif_merge", "gif_extract_frame") or (
+        if mode in ("images_to_gif", "gif_speed", "gif_compress", "gif_merge", "gif_extract_frame", "gif_uniform_split") or (
             mode == "batch_process" and self.batch_action_var.get() in ("batch_gif_speed", "batch_gif_compress")
         ):
             try:
                 gif_duration = int(self.gif_duration_var.get())
                 gif_loop = int(self.gif_loop_var.get())
             except ValueError:
-                messagebox.showerror("参数错误", "帧间隔和循环次数必须是数字。")
+                message = "份数和循环次数必须是数字。" if mode == "gif_uniform_split" else "帧间隔和循环次数必须是数字。"
+                messagebox.showerror("参数错误", message)
                 return None
             if mode == "gif_extract_frame":
                 if gif_duration < 1:
                     messagebox.showerror("参数错误", "帧序号从 1 开始，请填入有效的帧序号。")
+                    return None
+            elif mode == "gif_uniform_split":
+                if gif_duration < 2:
+                    messagebox.showerror("参数错误", "均匀切段份数至少为 2。")
                     return None
             elif mode in ("gif_merge", "gif_resize"):
                 if gif_duration != 0 and gif_duration < 20:
@@ -8850,6 +10358,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             "images_to_video",
             "gif_to_video",
             "trim_video",
+            "video_uniform_split",
             "video_pipeline",
             "video_compress",
             "video_mute",
@@ -8878,6 +10387,10 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             ) and (video_start < 0 or video_duration <= 0):
                 messagebox.showerror("参数错误", "开始时间需 >= 0，时长需 > 0。")
                 return None
+            if mode == "video_uniform_split":
+                if video_duration < 2 or not float(video_duration).is_integer():
+                    messagebox.showerror("参数错误", "均匀切段份数必须是大于等于 2 的整数。")
+                    return None
             # 超短视频警告
             if mode in ("video_to_gif",) and video_duration < 0.1:
                 messagebox.showerror("参数错误", "视频时长太短（< 0.1 秒），无法生成有效 GIF。")
@@ -8980,8 +10493,86 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             if self.batch_action_var.get() not in ("horizontal", "vertical", "both"):
                 messagebox.showerror("参数错误", "镜像方向必须是 horizontal / vertical / both。")
                 return None
+        elif mode == "image_collage":
+            try:
+                image_width = int(self.image_width_var.get())
+                image_height = int(self.image_height_var.get())
+            except ValueError:
+                messagebox.showerror("参数错误", "拼图列数和单格宽度必须是数字。")
+                return None
+            if image_width < 1:
+                messagebox.showerror("参数错误", "拼图列数必须 >= 1。")
+                return None
+            if image_height < 20:
+                messagebox.showerror("参数错误", "单格宽度不能小于 20。")
+                return None
+        elif mode == "image_stitch":
+            try:
+                image_width = int(self.image_width_var.get())
+                image_quality = int(self.image_quality_var.get())
+            except ValueError:
+                messagebox.showerror("参数错误", "拼接宽度和间距必须是数字。")
+                return None
+            if self.batch_action_var.get() not in ("vertical", "horizontal"):
+                messagebox.showerror("参数错误", "拼接方向必须是 vertical 或 horizontal。")
+                return None
+            if image_width < 20:
+                messagebox.showerror("参数错误", "拼接宽度不能小于 20。")
+                return None
+            if image_quality < 0:
+                messagebox.showerror("参数错误", "拼接间距不能小于 0。")
+                return None
+        elif mode == "image_batch_rename":
+            if not input_path.is_dir():
+                messagebox.showerror("输入错误", "批量重命名需要选择一个文件夹。")
+                return None
+            try:
+                image_width = int(self.image_width_var.get())
+                image_height = int(self.image_height_var.get())
+            except ValueError:
+                messagebox.showerror("参数错误", "起始序号和补零位数必须是数字。")
+                return None
+            if image_width < 1 or not (1 <= image_height <= 8):
+                messagebox.showerror("参数错误", "起始序号需 >= 1，补零位数需在 1-8 之间。")
+                return None
+            rows, summary = self._batch_file_preview_rows()
+            if "匹配 0 个" in summary:
+                messagebox.showerror("没有可处理文件", "目录中没有找到可重命名的图片/GIF 文件。")
+                return None
+            if "冲突 0 个" not in summary:
+                messagebox.showerror("存在命名冲突", f"{summary}\n\n请调整前缀、起始序号或补零位数后再执行。")
+                return None
+            if not messagebox.askyesno("确认批量重命名", f"{summary}\n\n此操作会直接修改原目录内文件名，是否继续？"):
+                return None
+        elif mode == "image_batch_suffix":
+            if not input_path.is_dir():
+                messagebox.showerror("输入错误", "批量改后缀需要选择一个文件夹。")
+                return None
+            old_ext = self.batch_action_var.get().strip().lower().lstrip(".") or "png"
+            new_ext = self.pipeline_export_var.get().strip().lower().lstrip(".") or "jpg"
+            if old_ext == new_ext:
+                messagebox.showerror("参数错误", "新旧后缀相同，无需修改。")
+                return None
+            try:
+                plan = preview_batch_change_suffix(str(input_path), old_ext=old_ext, new_ext=new_ext)
+            except Exception as exc:
+                messagebox.showerror("预检失败", str(exc))
+                return None
+            if plan["count"] <= 0:
+                messagebox.showerror("没有可处理文件", f"目录中没有找到 .{old_ext} 后缀的文件。")
+                return None
+            if plan["conflict_count"] > 0:
+                conflicts = "\n".join(plan["conflicts"])
+                messagebox.showerror("存在目标文件冲突", f"将 .{old_ext} 改为 .{new_ext} 时发现 {plan['conflict_count']} 个冲突：\n{conflicts}")
+                return None
+            samples = "\n".join(plan["samples"])
+            if not messagebox.askyesno(
+                "确认批量改后缀",
+                f"将修改 {plan['count']} 个文件：.{old_ext} -> .{new_ext}\n\n示例：\n{samples}\n\n注意：只改文件名后缀，不重新编码图片内容。是否继续？",
+            ):
+                return None
 
-        if meta["supports_output"]:
+        if meta["supports_output"] and mode != "read_text":
             if output_path is None:
                 if not self.output_dir_var.get().strip():
                     self.output_dir_var.set(self.default_output_dir_var.get().strip() or str(input_path.parent))
@@ -9003,7 +10594,8 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             except Exception as exc:
                 messagebox.showerror("无法创建输出子目录", f"无法创建输出位置：\n{output_path.parent}\n\n原因：{exc}")
                 return None
-            if output_path.exists() and not messagebox.askyesno("文件已存在", f"输出文件已存在：\n{output_path}\n\n是否覆盖？"):
+            mutates_input_dir = mode in ("image_batch_rename", "image_batch_suffix")
+            if output_path.exists() and not mutates_input_dir and not messagebox.askyesno("文件已存在", f"输出文件已存在：\n{output_path}\n\n是否覆盖？"):
                 return None
 
             # 磁盘空间检查（输出目录）
@@ -9032,6 +10624,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
         return {
             "mode": mode,
+            "selected_mode": selected_mode,
             "input_path": str(input_path),
             "second_input_path": str(second_input) if second_input else None,
             "third_input_path": str(third_input) if third_input else None,
@@ -9055,6 +10648,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             "image_quality": image_quality,
             "target_format": target_format,
             "batch_action": self.batch_action_var.get(),
+            "video_edit_action": self.video_edit_action_var.get(),
             "pipeline_action": self.pipeline_action_var.get(),
             "pipeline_export": self.pipeline_export_var.get(),
             "multi_input_paths": list(self._multi_input_paths),
@@ -9087,9 +10681,30 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             result_message = ""
             output_path = values["output_path"]
 
-            if mode in ("encode", "decode"):
+            if mode == "encode":
                 process_image(mode, values["input_path"], output_path, values["key"], values["block_size"], values["rounds"])
                 result_message = f"已保存：\n{output_path}"
+            elif mode == "decode":
+                decode_info = decode_image_auto(
+                    values["input_path"],
+                    output_path,
+                    values["key"],
+                    values["block_size"],
+                    values["rounds"],
+                )
+                if decode_info.get("auto_detected"):
+                    result_message = (
+                        f"已保存：\n{output_path}\n"
+                        f"自动识别参数：分块 {decode_info['block_size']} / 轮数 {decode_info['rounds']}"
+                    )
+                else:
+                    result_message = f"已保存：\n{output_path}"
+            elif mode == "tomato_encode":
+                tomato_confuse_image(values["input_path"], output_path, decrypt=False)
+                result_message = f"番茄混淆图已保存：\n{output_path}"
+            elif mode == "tomato_decode":
+                tomato_confuse_image(values["input_path"], output_path, decrypt=True)
+                result_message = f"番茄解混淆结果已保存：\n{output_path}"
             elif mode == "phantom":
                 create_phantom_image(
                     values["input_path"],
@@ -9160,6 +10775,17 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                     duration_sec=values["video_duration"],
                 )
                 result_message = f"裁剪 GIF 已保存：\n{values['output_path']}"
+            elif mode == "gif_uniform_split":
+                output_dir = Path(values["output_path"])
+                parts = int(values["gif_duration"])
+                saved = split_gif_uniform(
+                    values["input_path"],
+                    str(output_dir),
+                    parts=parts,
+                    loop=values["gif_loop"],
+                )
+                output_path = str(output_dir)
+                result_message = f"GIF 已均匀切成 {parts} 段：\n" + "\n".join(saved[:8])
             elif mode == "gif_first_frame":
                 extract_gif_first_frame(values["input_path"], values["output_path"])
                 result_message = f"首帧已保存：\n{values['output_path']}"
@@ -9274,6 +10900,18 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                     width=values["video_width"],
                 )
                 result_message = f"GIF 已保存：\n{values['output_path']}"
+            elif mode == "video_uniform_split":
+                output_dir = Path(values["output_path"])
+                parts = int(values["video_duration"])
+                saved = split_video_uniform(
+                    values["input_path"],
+                    str(output_dir),
+                    parts=parts,
+                    fps=values["video_fps"],
+                    width=values["video_width"],
+                )
+                output_path = str(output_dir)
+                result_message = f"视频已均匀切成 {parts} 段：\n" + "\n".join(saved[:8])
             elif mode == "video_compress":
                 compress_video(
                     values["input_path"],
@@ -9472,8 +11110,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
         state = tk.DISABLED if busy else tk.NORMAL
-        current_mode = self.mode_var.get()
-        idle_text = MODE_META[current_mode].get("action_text", "开始处理")
+        idle_text = self._current_run_text()
         self.run_button.configure(state=state, text="处理中..." if busy else idle_text)
         self.open_folder_button.configure(state=state)
         self.status_var.set("处理中" if busy else "已完成")
@@ -9484,7 +11121,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
     def _finish_success(self, output_path: str, message: str, values: dict | None = None) -> None:
         current_mode = self.mode_var.get()
-        self.run_button.configure(state=tk.NORMAL, text=MODE_META[current_mode].get("action_text", "开始处理"), command=self._start_process)
+        self.run_button.configure(state=tk.NORMAL, text=self._current_run_text(), command=self._start_process)
         self.open_folder_button.configure(state=tk.NORMAL)
         self.progress_bar.stop()
         if self._cancel_requested:
@@ -9698,6 +11335,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             ("image_quality", self.image_quality_var),
             ("target_format", self.image_format_var),
             ("batch_action", self.batch_action_var),
+            ("video_edit_action", self.video_edit_action_var),
             ("pipeline_action", self.pipeline_action_var),
             ("pipeline_export", self.pipeline_export_var),
         ]
@@ -9745,7 +11383,13 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
     def _open_output_folder(self) -> None:
         output = self._final_output_path()
-        if output and self.mode_var.get() in ("gif_to_images", "restore_bundle", "batch_process", "video_to_images", "video_pipeline"):
+        mode = self.mode_var.get()
+        effective_mode = self._effective_mode()
+        if output and (
+            mode in ("gif_to_images", "restore_bundle", "batch_process", "video_to_images", "video_pipeline")
+            or (mode == "video_edit" and effective_mode == "video_to_images")
+            or (mode == "gif_edit" and effective_mode == "gif_to_images")
+        ):
             folder = output
         else:
             folder = output.parent if output else Path(self.output_dir_var.get().strip() or ".")
@@ -9768,7 +11412,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self.default_output_dir_var.set(data.get("default_output_dir") or str(Path(__file__).parent))
         self.auto_open_var.set(bool(data.get("auto_open_output", True)))
         self.remember_history_var.set(bool(data.get("remember_history", True)))
-        self.dark_mode_var.set(bool(data.get("dark_mode", False)))
+        self.dark_mode_var.set(bool(data.get("dark_mode", True)))
         history = data.get("history", [])
         if isinstance(history, list):
             self._history_entries = [item for item in history if isinstance(item, dict)][:8]
