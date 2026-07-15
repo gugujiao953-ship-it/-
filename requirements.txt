@@ -1,0 +1,7 @@
+pillow
+numpy
+customtkinter
+tkinterdnd2
+imageio-ffmpeg
+pyyaml
+psutil

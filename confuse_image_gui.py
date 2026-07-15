@@ -78,6 +78,30 @@ def _crash_box(etype, exc, tb) -> None:
 sys.excepthook = _crash_box
 
 
+APP_NAME = "影图工厂"
+
+
+def _user_data_dir() -> Path:
+    """Return a stable per-user data directory for settings/history."""
+    root = os.environ.get("APPDATA") or os.environ.get("LOCALAPPDATA")
+    if root:
+        path = Path(root) / APP_NAME
+    else:
+        path = Path.home() / f".{APP_NAME}"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _default_output_dir() -> Path:
+    pictures = Path.home() / "Pictures"
+    if pictures.exists():
+        path = pictures / APP_NAME
+    else:
+        path = Path.home() / APP_NAME
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 from confuse_image import (
     add_text_watermark,
     batch_change_suffix,
@@ -272,7 +296,7 @@ GIF_EDIT_ACTIONS = ["裁剪时长", "均匀切段", "调速", "压缩", "倒放"
 VIDEO_EDIT_ACTIONS = ["裁剪片段", "均匀切段", "导出 GIF", "视频截图", "视频拆帧", "压缩视频", "视频静音", "视频镜像", "改分辨率", "提取音频", "替换音轨"]
 
 INVALID_FILENAME_CHARS = set('<>:"/\\|?*')
-APP_STATE_PATH = Path(__file__).with_name("影图工厂_state.json")
+APP_STATE_PATH = _user_data_dir() / "state.json"
 
 MODE_META = {
     "home": {
@@ -1444,8 +1468,8 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
                 pass
 
         self.title("影图工厂")
-        self.geometry("1360x820")
-        self.minsize(1100, 720)
+        self.geometry("1280x800")
+        self.minsize(980, 680)
         self.configure(fg_color=COLOR["bg"])
 
         self.mode_var = ctk.StringVar(value="home")
@@ -1544,25 +1568,25 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self._mode_button_grid: dict[str, dict] = {}
         self._mode_groups: dict[str, list[str]] = {
             "首页": ["home"],
-            "图片类": [
-                "confuse", "phantom", "prism", "text_steg", "restore_bundle",
+            "常用任务": ["confuse", "text_steg", "restore_bundle", "gif_edit", "video_edit", "batch_process"],
+            "图片工具": [
+                "phantom", "prism",
                 "channels", "image_crop", "image_mirror",
                 "image_collage", "image_stitch", "image_batch_rename", "image_batch_suffix",
             ],
-            "GIF 类": [
-                "gif_edit", "images_to_gif", "gif_merge",
-            ],
-            "视频类": [
-                "video_edit", "video_concat", "images_to_video", "gif_to_video",
-            ],
-            "批量与流水线": ["batch_process", "video_pipeline"],
+            "GIF 工具": ["images_to_gif", "gif_merge"],
+            "视频工具": ["video_concat", "images_to_video", "gif_to_video"],
+            "批量与流水线": ["video_pipeline"],
             "管理": ["settings"],
         }
         self._expanded_groups: set[str] = set()
         self._quick_actions = [
-            ("可逆混淆", "生成或还原本工具混淆图", "confuse"),
-            ("隐写文字", "写入或读取藏在图里的文字", "text_steg"),
-            ("自动还原", "自动尝试多种恢复方式", "restore_bundle"),
+            ("伪装图片", "生成可用密钥还原的 PNG", "confuse"),
+            ("藏/读文字", "把短文本藏进图片或读取出来", "text_steg"),
+            ("万能还原", "自动识别混淆、藏字和还原包", "restore_bundle"),
+            ("处理 GIF", "裁剪、压缩、调速、倒放、拆帧", "gif_edit"),
+            ("处理视频", "裁剪、转 GIF、截图、静音、音轨", "video_edit"),
+            ("批量处理", "多文件压缩、转换、水印和整理", "batch_process"),
         ]
         self._templates = [
             {"title": "藏一句话到图片", "desc": "快速把一句短文本写进图片里，适合彩蛋图和私密分享。", "mode": "text_steg", "input": "1 张图片 + 文本 + 密钥", "output": "藏字 PNG"},
@@ -1625,9 +1649,9 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self._prepare_initial_theme()
         self._build_ui()
         self._bind_updates()
-        # 默认展开首页、图片、GIF、视频分组，其余折叠
+        # 默认只展开首页和常用任务，其余作为高级工具折叠，降低首屏噪音。
         for group_name in self._mode_groups:
-            if group_name in {"首页", "图片类", "GIF 类", "视频类"}:
+            if group_name in {"首页", "常用任务"}:
                 self._expanded_groups.add(group_name)
                 self._set_group_label_state(group_name, True)
             else:
@@ -1667,13 +1691,13 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         ctk.set_appearance_mode("dark" if self.dark_mode_var.get() else "light")
 
     def _build_sidebar(self) -> None:
-        sidebar = ctk.CTkFrame(self, width=216, corner_radius=0, fg_color=COLOR["sidebar_bg"])
+        sidebar = ctk.CTkFrame(self, width=200, corner_radius=0, fg_color=COLOR["sidebar_bg"])
         self.sidebar_frame = sidebar
         sidebar.grid(row=0, column=0, sticky="nsew")
         sidebar.grid_columnconfigure(0, weight=1)
         sidebar.grid_rowconfigure(3, weight=1)
 
-        ctk.CTkLabel(sidebar, text="影图工厂", text_color=COLOR["text_on_primary"], font=(*FONT, 25, "bold")).grid(
+        ctk.CTkLabel(sidebar, text="影图工厂", text_color=COLOR["text_on_primary"], font=(*FONT, 23, "bold")).grid(
             row=0, column=0, sticky="w", padx=SP["xl"], pady=(SP["xl"], 0)
         )
         ctk.CTkButton(
@@ -1991,18 +2015,20 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self._hide_info_drawer()
 
     def _build_home_dashboard(self, parent: ctk.CTkScrollableFrame) -> None:
+        parent.grid_columnconfigure(0, weight=1)
+        parent.grid_columnconfigure(1, weight=0)
         welcome = ctk.CTkFrame(parent, fg_color=COLOR["card"], corner_radius=RADIUS["xl"], border_width=1, border_color=COLOR["border"])
-        welcome.grid(row=0, column=0, columnspan=2, sticky="ew", padx=6, pady=6)
+        welcome.grid(row=0, column=0, sticky="ew", padx=6, pady=6)
         welcome.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(welcome, text="把图片伪装、藏字、还原，一站完成", text_color=COLOR["text"], font=(*FONT, 24, "bold")).grid(
+        ctk.CTkLabel(welcome, text="选择任务，直接开始", text_color=COLOR["text"], font=(*FONT, 23, "bold")).grid(
             row=0, column=0, sticky="w", padx=18, pady=(18, 6)
         )
         ctk.CTkLabel(
             welcome,
-            text="更适合创作者、兴趣玩法和图像实验的桌面工具。先从首页推荐开始，再进入图片、GIF、视频等分类。",
+            text="围绕图片、GIF、视频和批量素材处理做实验。先从常用任务进入，再展开左侧高级工具。",
             text_color=COLOR["text_muted"],
             font=(*FONT, FONT_SIZES["body"]),
-            wraplength=620,
+            wraplength=520,
             justify="left",
         ).grid(row=1, column=0, sticky="w", padx=SP["lg"], pady=(0, SP["md"]))
         action_row = ctk.CTkFrame(welcome, fg_color="transparent")
@@ -2022,7 +2048,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         ).grid(row=0, column=1)
 
         env_card = ctk.CTkFrame(welcome, fg_color=COLOR["card_alt"], corner_radius=RADIUS["lg"], border_width=1, border_color=COLOR["border_strong"])
-        env_card.grid(row=0, column=1, rowspan=3, sticky="nsew", padx=(SP["sm"], SP["lg"]), pady=SP["lg"])
+        env_card.grid(row=3, column=0, sticky="ew", padx=SP["lg"], pady=(0, SP["lg"]))
         env_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(env_card, text="环境与输出", text_color=COLOR["text_heading"], font=(*FONT, 14, "bold")).grid(
             row=0, column=0, sticky="w", padx=SP["md"], pady=(SP["sm"], 2)
@@ -2032,7 +2058,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             textvariable=self.home_environment_var,
             text_color=COLOR["text_muted"],
             font=(*FONT, FONT_SIZES["hint"]),
-            wraplength=260,
+            wraplength=760,
             justify="left",
         ).grid(row=1, column=0, sticky="ew", padx=SP["md"], pady=(0, SP["sm"]))
         env_actions = ctk.CTkFrame(env_card, fg_color="transparent")
@@ -2047,9 +2073,9 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
         self._refresh_home_environment()
 
         quick_card = ctk.CTkFrame(parent, fg_color=COLOR["card"], corner_radius=RADIUS["xl"], border_width=1, border_color=COLOR["border"])
-        quick_card.grid(row=1, column=0, sticky="nsew", padx=6, pady=6)
+        quick_card.grid(row=1, column=0, sticky="ew", padx=6, pady=6)
         quick_card.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(quick_card, text="首页推荐", text_color=COLOR["text"], font=(*FONT, 17, "bold")).grid(
+        ctk.CTkLabel(quick_card, text="常用任务", text_color=COLOR["text"], font=(*FONT, 17, "bold")).grid(
             row=0, column=0, sticky="w", padx=SP["lg"], pady=(SP["md"], SP["sm"])
         )
         for index, (title, desc, mode) in enumerate(self._quick_actions, start=1):
@@ -2062,12 +2088,15 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             ctk.CTkLabel(item, text=desc, text_color=COLOR["text_muted"], font=(*FONT, FONT_SIZES["hint"])).grid(
                 row=1, column=0, sticky="w", padx=SP["md"], pady=(0, SP["sm"])
             )
-            ctk.CTkButton(item, text="进入", width=78, height=30, fg_color=COLOR["sidebar_hover"], command=lambda m=mode: self._set_mode(m)).grid(
-                row=0, column=1, rowspan=2, padx=SP["md"], pady=SP["sm"]
+            ctk.CTkButton(item, text="进入", width=86, height=28, fg_color=COLOR["sidebar_hover"], command=lambda m=mode: self._set_mode(m)).grid(
+                row=2, column=0, sticky="w", padx=SP["md"], pady=(0, SP["sm"])
             )
+            item.bind("<Button-1>", lambda _e, m=mode: self._set_mode(m))
+            for child in item.winfo_children():
+                child.bind("<Button-1>", lambda _e, m=mode: self._set_mode(m))
 
         history_card = ctk.CTkFrame(parent, fg_color=COLOR["card"], corner_radius=RADIUS["xl"], border_width=1, border_color=COLOR["border"])
-        history_card.grid(row=1, column=1, sticky="nsew", padx=6, pady=6)
+        history_card.grid(row=2, column=0, sticky="ew", padx=6, pady=6)
         history_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(history_card, text="最近处理", text_color=COLOR["text"], font=(*FONT, 17, "bold")).grid(
             row=0, column=0, sticky="w", padx=SP["lg"], pady=(SP["md"], SP["sm"])
@@ -2079,23 +2108,25 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
 
         # 功能分类入口卡片
         feat_card = ctk.CTkFrame(parent, fg_color=COLOR["card"], corner_radius=RADIUS["xl"], border_width=1, border_color=COLOR["border"])
-        feat_card.grid(row=2, column=0, columnspan=2, sticky="ew", padx=6, pady=6)
-        feat_card.grid_columnconfigure((0, 1, 2, 3, 4), weight=1)
+        feat_card.grid(row=3, column=0, sticky="ew", padx=6, pady=6)
+        feat_card.grid_columnconfigure((0, 1, 2), weight=1)
         ctk.CTkLabel(feat_card, text="功能分类", text_color=COLOR["text"], font=(*FONT, 17, "bold")).grid(
-            row=0, column=0, columnspan=5, sticky="w", padx=SP["lg"], pady=(SP["md"], SP["sm"])
+            row=0, column=0, columnspan=3, sticky="w", padx=SP["lg"], pady=(SP["md"], SP["sm"])
         )
         categories = [
-            ("图片工具", "裁剪/镜像/拼图/长图/批量整理", "image_crop"),
-            ("GIF 工具", "编辑/合成/合并", "gif_edit"),
-            ("视频工具", "编辑/拼接/转格式", "video_edit"),
-            ("批量处理", "批量压缩/转换/静音/GIF调速/提取音频", "batch_process"),
-            ("高级流水线", "视频拆帧→批量处理→回拼GIF/MP4", "video_pipeline"),
+            ("图片工具", "裁剪 / 镜像 / 拼图 / 长图 / 整理", "image_crop"),
+            ("GIF 工具", "合成 / 合并 / 拆帧 / 压缩", "gif_edit"),
+            ("视频工具", "裁剪 / 转 GIF / 截图 / 音频", "video_edit"),
+            ("批量处理", "多文件压缩、转换、水印和整理", "batch_process"),
+            ("高级流水线", "拆帧 → 批量处理 → 回拼", "video_pipeline"),
         ]
-        for col, (title, desc, mode) in enumerate(categories):
+        for index, (title, desc, mode) in enumerate(categories):
+            row = 1 + index // 3
+            col = index % 3
             btn = ctk.CTkFrame(feat_card, fg_color=COLOR["btn_secondary"], corner_radius=RADIUS["lg"], border_width=1, border_color=COLOR["border"])
-            btn.grid(row=1, column=col, sticky="nsew", padx=6, pady=(0, SP["md"]))
+            btn.grid(row=row, column=col, sticky="nsew", padx=6, pady=(0, SP["md"]))
             ctk.CTkLabel(btn, text=title, text_color=COLOR["primary"], font=(*FONT, FONT_SIZES["title"], "bold")).pack(pady=(SP["md"], SP["xs"]))
-            ctk.CTkLabel(btn, text=desc, text_color=COLOR["text_hint"], font=(*FONT, 10), wraplength=120, justify="center").pack(pady=(0, SP["sm"]))
+            ctk.CTkLabel(btn, text=desc, text_color=COLOR["text_hint"], font=(*FONT, 10), wraplength=190, justify="center").pack(pady=(0, SP["sm"]))
             btn.bind("<Button-1>", lambda e, m=mode: self._set_mode(m))
             for child in btn.winfo_children():
                 child.bind("<Button-1>", lambda e, m=mode: self._set_mode(m))
@@ -11401,15 +11432,22 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             messagebox.showwarning("输出目录不存在", f"找不到输出位置：\n{folder}\n\n请先在输出目录或设置页选择一个存在的文件夹。")
 
     def _load_app_state(self) -> None:
+        legacy_state_path = Path(__file__).with_name("影图工厂_state.json")
+        if not APP_STATE_PATH.exists() and legacy_state_path.exists():
+            try:
+                APP_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+                APP_STATE_PATH.write_text(legacy_state_path.read_text(encoding="utf-8"), encoding="utf-8")
+            except Exception:
+                pass
         if not APP_STATE_PATH.exists():
-            self.default_output_dir_var.set(str(Path(__file__).parent))
+            self.default_output_dir_var.set(str(_default_output_dir()))
             return
         try:
             data = json.loads(APP_STATE_PATH.read_text(encoding="utf-8"))
         except Exception:
-            self.default_output_dir_var.set(str(Path(__file__).parent))
+            self.default_output_dir_var.set(str(_default_output_dir()))
             return
-        self.default_output_dir_var.set(data.get("default_output_dir") or str(Path(__file__).parent))
+        self.default_output_dir_var.set(data.get("default_output_dir") or str(_default_output_dir()))
         self.auto_open_var.set(bool(data.get("auto_open_output", True)))
         self.remember_history_var.set(bool(data.get("remember_history", True)))
         self.dark_mode_var.set(bool(data.get("dark_mode", True)))
@@ -11425,6 +11463,7 @@ class ConfuseImageApp(ctk.CTk if not DND_READY else type("DndCTkBase", (ctk.CTk,
             "dark_mode": bool(self.dark_mode_var.get()),
             "history": self._history_entries if self.remember_history_var.get() else [],
         }
+        APP_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
         APP_STATE_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
